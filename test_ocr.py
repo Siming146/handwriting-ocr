@@ -106,6 +106,14 @@ class WebTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["lines"], [])
 
+    def test_mixed_inputs(self):
+        self.assertEqual(self.request("GET", "/health")[1]["primary"], "mixed")
+        self.assertEqual(self.request("GET", "/ink/note-unknown")[0], 404)
+        for raw in [blank(), b"invalid image"]:
+            status, data = self.request("POST", "/mixed", {"Content-Type": "image/png"}, raw)
+            self.assertEqual(status, 400)
+            self.assertIn("error", data)
+
     def test_math_blank_and_bad_mode(self):
         headers = {"Content-Type": "image/png"}
         for mode in ("symbol", "formula", "unknown"):

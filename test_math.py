@@ -10,7 +10,7 @@ from math_assets import EXCERPT, MODEL
 from math_ocr import detokenize, prepare, recognize_math
 from math_samples import example, records
 from ocr import InputError
-from symbol_search import INDEX, feature
+from symbol_search import INDEX, classifier, feature
 
 
 class FormulaTests(unittest.TestCase):
@@ -37,6 +37,10 @@ class FormulaTests(unittest.TestCase):
             self.assertEqual(int(data["held"].sum()), 1278)
             self.assertFalse(set(data["keys"]) & {k for k, _, _ in records("symbols")})
             self.assertEqual(len(set(data["y"][~data["held"]])), 229)
+            classes, weights = classifier()
+            self.assertEqual(weights.shape, (5045, 229))
+            self.assertTrue(np.isfinite(weights).all())
+            self.assertEqual(set(classes), set(data["y"][~data["held"]]))
 
     @unittest.skipUnless(EXCERPT.exists() and INDEX.exists(), "run math_assets.py")
     def test_symbol_has_candidates(self):

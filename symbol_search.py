@@ -1,4 +1,4 @@
-"""Isolated symbol retrieval. Keep the MathWriting excerpt out of the search index."""
+"""Isolated symbol recognition with a kernel ridge classifier on HOG features."""
 from collections import defaultdict
 from functools import lru_cache
 import hashlib
@@ -14,6 +14,7 @@ from math_samples import records, ink_png, parse_ink
 from ocr import InputError
 
 INDEX = ROOT / "models" / "mw-symbols-v1.npz"
+CLASSIFIER = ROOT / "models" / "mw-kernel-v1.npz"
 
 
 def unit(x):
@@ -89,7 +90,7 @@ def index():
         return data["x"][mask], data["y"][mask]
 
 
-def rank(query):
+def nearest(query):
     vectors, labels = index()
     scores = np.einsum("ij,j->i", vectors, query)
     best = []
@@ -100,6 +101,45 @@ def rank(query):
             if len(best) == 3:
                 break
     return best
+
+
+def fit(vectors, labels, gamma=2.0, regularization=0.03):
+    """Only reference rows enter the kernel matrix. Each class has its own output."""
+    classes, y = np.unique(labels, return_inverse=True)
+    kernel = vectors @ vectors.T
+    kernel -= 1
+    kernel *= gamma
+    np.exp(kernel, out=kernel)
+    kernel[np.diag_indices(len(vectors))] += regularization
+    weights = np.linalg.solve(kernel, np.eye(len(classes), dtype=np.float32)[y])
+    return classes, weights
+
+
+def build_classifier():
+    build_index()
+    if CLASSIFIER.exists():
+        return
+    classes, weights = fit(*index())
+    np.savez_compressed(CLASSIFIER, classes=classes, weights=weights,
+                        index_hash=hashlib.sha256(INDEX.read_bytes()).hexdigest())
+
+
+@lru_cache(maxsize=1)
+def classifier():
+    build_classifier()
+    with np.load(CLASSIFIER, allow_pickle=False) as data:
+        if str(data["index_hash"]) != hashlib.sha256(INDEX.read_bytes()).hexdigest():
+            raise ValueError("Symbol references have changed. Rebuild the classifier.")
+        return data["classes"], data["weights"]
+
+
+def rank(query):
+    classes, weights = classifier()
+    vectors, _ = index()
+    similarity = np.einsum("ij,j->i", vectors, query)
+    kernel = np.exp(2.0 * (similarity - 1))
+    scores = np.einsum("i,ij->j", kernel, weights)
+    return classes[np.argsort(-scores)[:3]].tolist()
 
 
 def candidates(image):

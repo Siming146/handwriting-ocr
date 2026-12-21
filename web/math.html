@@ -18,7 +18,8 @@
   <main class="wrap">
     <nav aria-label="切换识别方式">
       <div class="tabs">
-        <button id="symbol" aria-pressed="true">单个符号</button>
+        <button id="mixed" aria-pressed="true">混合笔记</button>
+        <button id="symbol" aria-pressed="false">单个符号</button>
         <button id="formula" aria-pressed="false">完整公式</button>
       </div>
       <span class="local">本机 CPU</span>
@@ -34,7 +35,7 @@
         </div>
         <div class="paper" id="paper">
           <canvas width="1200" height="550" aria-label="用鼠标、手指或触控笔书写"></canvas>
-          <div id="hint"><div id="glyph">μ　∈　∫</div><b>在这里写一个符号</b>
+          <div id="hint"><div id="glyph">设 E 可测，x ∈ E</div><b>在这里写一行笔记</b>
             <small>也可粘贴或拖入裁好的图片</small></div>
           <img id="image" hidden alt="待识别的数学手稿">
         </div>
@@ -42,13 +43,13 @@
           <button id="example">试用手写样例</button>
           <button id="run" disabled>开始识别</button>
         </div>
-        <div class="source" id="source">每次写一个符号，如 μ、σ、∈ 或 ∫。</div>
+        <div class="source" id="source">一行中可混写中文、英文和数学公式。</div>
       </section>
       <section class="result">
-        <div class="title"><h2>公式预览</h2><small id="timing"></small></div>
-        <div class="render" id="preview" aria-live="polite">识别后在这里查看结果</div>
+        <div class="title"><h2 id="result-title">识别预览</h2><small id="timing"></small></div>
+        <div class="render mixed-preview" id="preview" aria-live="polite">识别后在这里查看结果</div>
         <div class="choices" id="choices" hidden></div>
-        <div class="title label"><label for="latex">LaTeX</label><button id="copy" disabled>复制代码</button></div>
+        <div class="title label"><label id="output-label" for="latex">混写原文</label><button id="mark" disabled>标为公式</button><button id="copy" disabled>复制</button></div>
         <textarea id="latex" spellcheck="false" placeholder="可直接修改识别结果，预览会同步更新"></textarea>
         <div id="message" role="status"></div>
       </section>
@@ -57,7 +58,7 @@
       <h2>实变函数常用符号</h2><small>点击插入到 LaTeX 编辑框</small>
       <div id="palette"></div>
     </aside>
-    <footer>手写样例来自 Google MathWriting。符号检索使用本地样本库，公式由 Wei Zhuo 的 screen2tex 识别。仅供非商业研究。图片仅在本机处理。</footer>
+    <footer>混写样例由 Google MathWriting 手写笔迹和印刷文字合成。文字和公式分别使用 PP-OCRv6 与 screen2tex 识别。仅供非商业研究，图片在本机处理。</footer>
   </main>
 </body>
 </html>

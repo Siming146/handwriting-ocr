@@ -12,7 +12,7 @@ from math_assets import ROOT
 from math_samples import ink_png, records
 from math_ocr import recognize_math
 from ocr import InputError
-from symbol_search import INDEX, candidates, rank
+from symbol_search import INDEX, candidates, nearest, rank
 
 
 def tokenize(latex):
@@ -55,12 +55,14 @@ def symbol_results():
     with np.load(INDEX, allow_pickle=False) as data:
         x, y, held, keys = (data[k] for k in ["x", "y", "held", "keys"])
     examples = [(key, label, rank(vector)) for key, label, vector in zip(keys[held], y[held], x[held])]
+    baseline = [(key, label, nearest(vector)) for key, label, vector in zip(keys[held], y[held], x[held])]
     excerpt = [(k, label, candidates(Image.open(BytesIO(ink_png(ink)))))
                for k, label, ink in records("symbols")]
     assert not set(keys) & {key for key, _, _ in excerpt}
     assert len(set(keys)) == len(keys)
     summary = {"index_size": int((~held).sum()), "classes": len(set(y[~held]))}
     sets = {"held": examples, "focus": [ex for ex in examples if ex[1] in focus], "excerpt": excerpt}
+    sets.update(nearest=baseline, nearest_focus=[ex for ex in baseline if ex[1] in focus])
     for name, rows in sets.items():
         summary[name] = dict(n=len(rows), classes=len({r[1] for r in rows}),
                              top1=sum(int(label == pred[0]) for _, label, pred in rows),

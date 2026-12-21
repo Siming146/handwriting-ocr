@@ -95,6 +95,6 @@ if __name__ == "__main__":
     install_katex()
     download(MATHWRITING, EXCERPT, MW_HASH)
     fetch_symbols()
-    from symbol_search import build_index
-    build_index()
+    from symbol_search import build_classifier
+    build_classifier()
     print("Local math recognition assets ready.")

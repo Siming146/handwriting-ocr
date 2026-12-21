@@ -57,6 +57,13 @@ def _engine(size: str) -> RapidOCR:
     })
 
 
+def line_with_positions(image):
+    """Keep CTC time steps for the mixed-line decoder, sharing the small OCR session."""
+    with _engine_lock:
+        return _engine("small")(image.convert("RGB"), use_det=False, use_cls=False,
+                                return_word_box=True, return_single_char_box=True)
+
+
 def recognize(raw: bytes, mode="page", size="small") -> dict:
     if mode not in MODES or size not in SIZES:
         raise InputError("识别模式或模型名称有误。")
@@ -64,7 +71,8 @@ def recognize(raw: bytes, mode="page", size="small") -> dict:
         start = perf_counter()
         image = read_image(raw)
         page = mode == "page"
-        out = _engine(size)(image, use_det=page, use_cls=page)
+        out = _engine(size)(image, use_det=page, use_cls=page, return_word_box=False,
+                            return_single_char_box=False)
         boxes = getattr(out, "boxes", None)
         lines = []
         for i, text in enumerate(getattr(out, "txts", None) or ()):

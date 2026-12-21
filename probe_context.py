@@ -32,6 +32,12 @@ PAIRS = {
 BOX = (364, 12, 436, 108)
 DEFAULT_FONT = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "simkai.ttf"
 OUTPUT = Path(__file__).resolve().parent / "outputs"
+NOTE_EXAMPLES = {
+    "note-set": (LETTER_E, "设□可测，", "字母□排第五", 440),
+    "note-equality": (EQUIV, "共有□项，", "f(x)□0", 440),
+    "note-article": (LETTER_A, "Let□be", "□real number.", 130),
+    "note-integral": ("00c63417d1821a8c", "F=□f dx，", "A□K", 440),
+}
 
 
 def render(strokes, frame, font, second=None, gap=440):
@@ -69,6 +75,13 @@ def render(strokes, frame, font, second=None, gap=440):
     buf = BytesIO()
     page.save(buf, "PNG")
     return buf.getvalue(), hashlib.sha256(center).hexdigest()
+
+
+def note_example(name):
+    key, first, second, gap = NOTE_EXAMPLES[name]
+    font = ImageFont.truetype(str(DEFAULT_FONT), 54)
+    strokes = next(ink for k, _, ink in records("symbols") if k == key)
+    return render(strokes, first, font, second, gap)[0]
 
 
 def observe(blob, size):

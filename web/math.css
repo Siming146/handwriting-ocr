@@ -46,6 +46,12 @@ canvas{touch-action:none;cursor:crosshair}
 .render{flex:1;display:grid;align-items:center;justify-content:safe center;
   background:#f8faf7;border-radius:10px;min-height:122px;padding:14px;overflow:auto;color:var(--muted)}
 .render .katex{font-size:1.6em;color:var(--ink)}
+.mixed-preview{font-size:19px;line-height:2.35;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.mixed-preview:has(>div){display:flex;justify-content:flex-start}
+.mixed-preview .katex{font-size:1.17em}
+.math-fragment{display:inline-block;white-space:nowrap;border-radius:6px;margin:2px 4px;padding:0 6px;background:var(--pale)}
+#mark{color:var(--teal)}
+#mark:disabled{color:var(--muted)}
 .katex-display{margin:.35em 0}
 .choices{margin:13px 0 0;gap:8px;flex-wrap:wrap}
 .choices button,aside button{border:1px solid var(--line);min-width:45px;padding:6px 9px}
@@ -67,4 +73,10 @@ footer{padding:20px 0 32px;font-size:12px}
   .tabs button{padding:6px 14px}nav{margin:15px 0}.title{margin-bottom:10px}.title button{padding:6px 8px}
   .render{min-height:92px}.render .katex{font-size:1.3em}.source{margin-top:9px}
   .execute{margin-top:12px}#palette button{min-width:38px}.label{margin:12px 0 7px}
+}
+@media(max-width:455px){
+  .tabs{width:100%;justify-content:space-around}.tabs button{padding:7px 6px;flex:1}
+  .local{display:none}.heading{font-size:12px;padding-left:7px}.bar{gap:5px}
+  .title button{padding:5px;font-size:13px}.title{gap:2px}
+  #glyph{font-size:25px}.mixed-preview{font-size:17px}
 }
