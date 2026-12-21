@@ -106,6 +106,15 @@ class WebTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["lines"], [])
 
+    def test_math_blank_and_bad_mode(self):
+        headers = {"Content-Type": "image/png"}
+        for mode in ("symbol", "formula", "unknown"):
+            status, data = self.request("POST", f"/math?mode={mode}", headers, blank())
+            self.assertEqual(status, 400)
+            self.assertIn("error", data)
+        self.assertEqual(self.request("GET", "/ink/../README.md")[0], 404)
+        self.assertEqual(self.request("GET", "/katex/../README.md")[0], 404)
+
     def test_local_assets_only(self):
         self.assertEqual(self.request("GET", "/.git/config")[0], 404)
         self.assertEqual(self.request("GET", "/data/other.jpg")[0], 404)

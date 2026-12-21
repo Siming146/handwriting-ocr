@@ -13,6 +13,7 @@ if not exist .venv\Scripts\python.exe (
 if errorlevel 1 (
     .venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt || goto error
 )
+.venv\Scripts\python.exe math_assets.py || goto error
 .venv\Scripts\python.exe app.py --open || goto error
 exit /b 0
 :error

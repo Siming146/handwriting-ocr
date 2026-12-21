@@ -1,25 +1,52 @@
-# 墨读 · 中文手写识别
+# 墨读 · 手写数学符号与公式识别
 
-从手写笔记照片或单行裁图中提取文字，在本机对照原图校对并导出 TXT。当前使用开源模型推理，支持中文横排为主的图片。暂未实现作者鉴别、实时笔迹轨迹输入、公式转 LaTeX 或复杂分栏重排。
+当前研究重点是实变函数、测度论等课程中的手写数学符号和公式。支持在画板书写、粘贴或上传静态图片，在本机生成 LaTeX、查看排版并手动校对。模型不会证明公式或检查数学正确性。
 
-[查看 GitHub 项目、大厂技术报告、样例实测与实验计划](docs/research.md)
+**[阅读数学识别调研、实验结果与案例](docs/math-research.md)** · [本机数学识别](http://127.0.0.1:8765/) · [原中文文字识别](http://127.0.0.1:8765/text)
+
+| 模式 | 输入与操作 |
+| --- | --- |
+| 单个符号 | 在白底上写一个符号，例如 ∈、σ、μ、∫、⊆。从 229 类标签中检索三个不同候选，点击候选可替换结果 |
+| 完整公式 | 一次写一条，保留积分限、上下标及分式结构。点“试用手写样例”可依次体验测度积分、反常积分、矩与带下标的并集 |
+
+识别后可在编辑框修改代码，点击常用符号插入光标处。预览由本地 KaTeX 渲染。请检查易混符号及上下标，特别留意缺失的条件。若要识别含多行证明的笔记，请先裁出单个公式。
+
+**基线表现**。本地划分的 1,278 个孤立符号中，首选命中 55.9%，前三候选命中 80.4%。在 Google MathWriting 摘录的 100 条测试公式中，49 条与参考 LaTeX 词元完全一致。尚未验证个人手稿或手机拍摄的整页笔记。详细口径见[实验记录](docs/math-research.md)。
 
 ## 在 Windows 上打开
 
-双击 `start.cmd`。启动器优先复用本机已运行的服务，否则创建虚拟环境并启动 [本地页面](http://127.0.0.1:8765/)。在当前计算机已装好依赖和两档模型。新机器建议安装 Python 3.12 x64，首次安装依赖和获取模型需联网。命令行也可启动。
+双击 `start.cmd`。启动器优先复用本机已运行的服务，否则在项目内建立虚拟环境，准备资源并启动页面。新机器建议使用 Python 3.12 x64，首次安装需要能访问 PyPI、Hugging Face、Google Cloud Storage 和 npm。可用以下命令手动启动。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
+.\.venv\Scripts\python.exe math_assets.py
 .\.venv\Scripts\python.exe app.py --open
 ```
+
+服务只监听 `127.0.0.1`，原稿在本机内存中处理。数学识别依赖与模型准备好后可离线使用。预览和修改不会自动保存，关闭页面前请复制 LaTeX。
+
+## 数学识别实验
+
+```powershell
+.\.venv\Scripts\python.exe math_ocr.py data\symbol.png --mode symbol
+.\.venv\Scripts\python.exe math_ocr.py data\formula.jpg --mode formula
+.\.venv\Scripts\python.exe evaluate_math.py
+.\.venv\Scripts\python.exe -m unittest -v
+```
+
+前两行路径是自备图片的示例。评测独立使用公开样例，输出到 `outputs/`。权重、原始笔迹、缓存与预测结果不随仓库分发。`math_assets.py` 校验并缓存 [Google MathWriting](https://github.com/google-research/google-research/tree/master/mathwriting)、[Wei Zhuo 的 screen2tex-student](https://huggingface.co/wei2hu0/screen2tex-student) 和 [KaTeX](https://katex.org/)。数据和权重受非商业使用等条款约束，详见调研文档。
+
+## 保留的中文文字识别功能
+
+[中文手写 OCR 前期调研](docs/research.md) · [打开文字识别](http://127.0.0.1:8765/text)
 
 - 手写照片选择 **整页**。拖放、粘贴或选择静态 JPG、PNG、WebP，点“开始识别”。单张最多 15 MB、2500 万像素。
 - 已裁好的文字选择 **单行**，尽量让图中只留一行，方向保持正向。默认 Small 响应较快。切换 Medium 后点“重新识别”，整页模式下仅更换识别器。
 - 点击原图文字框可定位结果，编辑文字时对应区域高亮。橙色表示模型分数低于 90%，高分也可能认错。复制与导出使用校对后的文字。关闭页面前请导出，修改不会自动保存。
 - 服务仅监听 `127.0.0.1`。图片在本机内存中处理，不调用云端 OCR。模型缓存、样例、标注及运行结果均由 Git 忽略。自行导出的文件由浏览器保存，请勿放进源码目录。前台服务可按 Ctrl+C 停止。
 
-## 样例与命令行
+### 文字识别样例与命令行
 
 ```powershell
 # 可选，下载并校验公开示例，跑两档模型并将结果写入 outputs
@@ -32,7 +59,7 @@ python -m venv .venv
 
 示例来自 [Intel 中文手写行项目](https://github.com/intel/handwritten-chinese-ocr-samples) 与 [阿里云通用手写体文档](https://help.aliyun.com/zh/ocr/developer-reference/api-ocr-api-2021-07-07-recognizehandwriting)。仓库不分发第三方图片或模型。`samples.py` 将下载内容放在 `data/`，重复运行会更新 `outputs/` 中同名的样例结果。缺少样例时，两个真实图片测试会跳过，不影响本地图片识别。
 
-## 用自己的标注评估
+### 用自己的标注评估文字识别
 
 创建 UTF-8 文件 `data/truth.tsv`。每行是相对标注文件的图片路径、一个制表符、人工核对的原文，不带标题行。整页参考文本按阅读顺序合在一行。请将原稿错别字也按原样录入。
 

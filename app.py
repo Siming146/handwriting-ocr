@@ -1,6 +1,7 @@
 """Loopback-only OCR UI. Never serve arbitrary paths or save submitted images."""
 import argparse
 import json
+import re
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,9 +9,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from ocr import InputError, MAX_BYTES, recognize
 from samples import sample
+from math_assets import KATEX
+from math_ocr import recognize_math
+from math_samples import EXAMPLES, example
 
 STATIC = Path(__file__).resolve().parent / "web"
-ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+ASSETS = {"/": ("math.html", "text/html"), "/math.css": ("math.css", "text/css"),
+          "/math.js": ("math.js", "text/javascript"),
+          "/text": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
           "/app.js": ("app.js", "text/javascript")}
 
 
@@ -24,7 +30,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; img-src 'self' blob: data:; "
-                         "object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+                         "style-src 'self' 'unsafe-inline'; object-src 'none'; "
+                         "frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -45,6 +52,16 @@ class Handler(BaseHTTPRequestHandler):
         if path in ASSETS:
             name, mime = ASSETS[path]
             return self.send_data(200, mime + "; charset=utf-8", (STATIC / name).read_bytes())
+        if re.fullmatch(r"/katex/(?:katex\.min\.(?:js|css)|fonts/KaTeX_[\w-]+\.woff2)", path):
+            asset = KATEX / path.removeprefix("/katex/")
+            if asset.is_file():
+                mime = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2"}
+                return self.send_data(200, mime[asset.suffix], asset.read_bytes())
+        if path.startswith("/ink/") and path[5:] in EXAMPLES:
+            try:
+                return self.send_data(200, "image/png", example(path[5:]))
+            except (KeyError, OSError, ValueError):
+                return self.reply(503, {"error": "请运行 math_assets.py 准备样例。"})
         if path in ("/sample.jpg", "/sample.png"):
             page = path == "/sample.png"
             try:
@@ -55,14 +72,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(200, "image/png" if page else "image/jpeg", data)
             return self.send_data(204, "text/plain", b"")
         if path == "/health":
-            return self.reply(200, {"app": "handwriting-ocr", "status": "ok"})
+            return self.reply(200, {"app": "handwriting-ocr", "status": "ok", "primary": "math"})
         self.reply(404, {"error": "没有此资源。"})
 
     def do_POST(self):
         url = urlsplit(self.path)
         if not self.local_request():
             return self.reply(403, {"error": "仅允许本机访问。"})
-        if url.path != "/ocr":
+        if url.path not in ("/ocr", "/math"):
             return self.reply(404, {"error": "没有此接口。"})
         if self.headers.get_content_type() not in ("image/png", "image/jpeg", "image/webp"):
             return self.reply(415, {"error": "请选择 JPG、PNG 或 WebP 图片。"})
@@ -72,11 +89,16 @@ class Handler(BaseHTTPRequestHandler):
         params = parse_qs(url.query)
         try:
             raw = self.rfile.read(int(length))
-            result = recognize(raw, params.get("mode", ["page"])[0], params.get("size", ["small"])[0])
+            if url.path == "/math":
+                result = recognize_math(raw, params.get("mode", ["formula"])[0])
+            else:
+                result = recognize(raw, params.get("mode", ["page"])[0], params.get("size", ["small"])[0])
         except InputError as exc:
             return self.reply(400, {"error": str(exc)})
         except Exception as exc:
             print(f"OCR error: {type(exc).__name__}", flush=True)
+            if url.path == "/math":
+                return self.reply(500, {"error": "识别失败。请检查输入图片及 math_assets.py 的安装结果。"})
             return self.reply(500, {"error": "识别失败。请试用快速模型，或检查模型是否已下载。"})
         self.reply(200, result)
 

@@ -12,6 +12,9 @@ runs/
 *.pt
 *.pth
 *.bin
+*.npz
+*.inkml
+*.tgz
 *.jpg
 *.jpeg
 *.png

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>墨读 · 手写数学识别</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/katex/katex.min.css">
+  <link rel="stylesheet" href="/math.css">
+  <script defer src="/katex/katex.min.js"></script>
+  <script defer src="/math.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <span class="logo">∫</span><strong>墨读</strong><span class="heading">手写数学识别</span>
+    <a href="/text">文字识别 ↗</a>
+  </div></header>
+  <main class="wrap">
+    <nav aria-label="切换识别方式">
+      <div class="tabs">
+        <button id="symbol" aria-pressed="true">单个符号</button>
+        <button id="formula" aria-pressed="false">完整公式</button>
+      </div>
+      <span class="local">本机 CPU</span>
+    </nav>
+    <div class="desk">
+      <section>
+        <div class="title">
+          <h1>手写区</h1>
+          <button id="undo" disabled>撤销</button>
+          <button id="erase" disabled>清空</button>
+          <button id="upload">选择图片</button>
+          <input type="file" accept="image/png,image/jpeg,image/webp" id="file" hidden>
+        </div>
+        <div class="paper" id="paper">
+          <canvas width="1200" height="550" aria-label="用鼠标、手指或触控笔书写"></canvas>
+          <div id="hint"><div id="glyph">μ　∈　∫</div><b>在这里写一个符号</b>
+            <small>也可粘贴或拖入裁好的图片</small></div>
+          <img id="image" hidden alt="待识别的数学手稿">
+        </div>
+        <div class="execute">
+          <button id="example">试用手写样例</button>
+          <button id="run" disabled>开始识别</button>
+        </div>
+        <div class="source" id="source">每次写一个符号，如 μ、σ、∈ 或 ∫。</div>
+      </section>
+      <section class="result">
+        <div class="title"><h2>公式预览</h2><small id="timing"></small></div>
+        <div class="render" id="preview" aria-live="polite">识别后在这里查看结果</div>
+        <div class="choices" id="choices" hidden></div>
+        <div class="title label"><label for="latex">LaTeX</label><button id="copy" disabled>复制代码</button></div>
+        <textarea id="latex" spellcheck="false" placeholder="可直接修改识别结果，预览会同步更新"></textarea>
+        <div id="message" role="status"></div>
+      </section>
+    </div>
+    <aside>
+      <h2>实变函数常用符号</h2><small>点击插入到 LaTeX 编辑框</small>
+      <div id="palette"></div>
+    </aside>
+    <footer>手写样例来自 Google MathWriting。符号检索使用本地样本库，公式由 Wei Zhuo 的 screen2tex 识别。仅供非商业研究。图片仅在本机处理。</footer>
+  </main>
+</body>
+</html>
