@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>墨读 · 手写笔记</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/pen.css">
+</head>
+<body>
+<header>
+ <div class="wide toolbar">
+  <span class="brand"><i>∫</i>墨读</span><b class="sub">手写笔记</b>
+  <span class="fill"></span>
+  <button id="open" class="outline">导入笔记</button><input id="file" type="file" hidden>
+  <button id="save" class="main">保存笔迹</button>
+ </div>
+</header>
+<main class="wide">
+ <div class="topline">
+  <div class="toolbar" id="pages">
+   <button id="prev" aria-label="上一页">‹</button><span id="pageNo">1 / 1</span><button id="next" aria-label="下一页">›</button>
+   <button id="newpage" class="outline">＋ 新页</button>
+  </div>
+  <span class="local">本机离线识别</span>
+ </div>
+ <div class="desk">
+  <section class="notebook">
+   <div class="toolbar tools">
+    <div class="group" id="tools">
+     <button id="pen" aria-pressed="true">书写</button><button id="eraser" aria-pressed="false">橡皮</button>
+     <button id="select" aria-pressed="false">框选</button>
+    </div>
+    <label class="stylus"><input type="checkbox" id="onlyPen">仅用笔</label>
+    <span class="fill"></span>
+    <button id="undo" disabled>撤销</button><button id="clear" disabled>清页</button>
+   </div>
+   <div id="paper">
+    <canvas aria-label="直接在此书写，可用触控笔、手指或鼠标"></canvas>
+    <div id="empty">
+     <b>在这里写笔记</b>
+     <span>提笔稍停，自动识别</span>
+     <small>可试写 x ∈ E 或 1 + 2 = 3</small>
+    </div>
+   </div>
+   <div class="toolbar status">
+    <span id="detail">0 笔 · 0 点</span><span class="fill"></span>
+    <button id="replay" disabled>回放</button>
+    <button id="demo" class="outline">试用真实笔迹</button>
+   </div>
+  </section>
+  <section class="inspector">
+   <div class="toolbar">
+    <h1>识别结果</h1><span class="fill"></span>
+    <select id="mode" aria-label="识别方式"><option value="mixed">混写</option><option value="math">数学</option><option value="single">单个字形</option></select>
+   </div>
+   <div class="legend"><i></i>数学 <i></i>文字 <i></i>待核对</div>
+   <div id="result" aria-live="polite"></div>
+   <div id="choices" hidden>
+    <div class="toolbar"><b id="picked"></b><span class="fill"></span><button id="unpick" aria-label="关闭候选">×</button></div>
+    <div id="alternatives"></div>
+    <div class="toolbar"><input id="replace" type="text" aria-label="修改所选片段" maxlength="60" placeholder="修正内容">
+    <button id="asMath" class="outline">数学</button><button id="asText" class="outline">文字</button></div>
+   </div>
+   <div id="message" role="status"></div>
+   <div class="toolbar bottom"><button id="reset" hidden>查看整页</button><span class="fill"></span><button id="copy" class="outline" disabled>复制结果</button></div>
+  </section>
+ </div>
+ <div class="help">
+  <p>可导入华为笔记导出的 <strong>.hinote</strong> 或本站的笔迹 JSON。仅显示手写层。多行混在一起时，用“框选”圈出一行或一个符号。</p>
+  <p>识别结果是候选，点击字形可以校正。原笔迹保留在当前页面，离开前请点“保存笔迹”。</p>
+  <div class="links"><a href="/tablet" download="modu-ink.html">下载平板离线版</a><a href="/image">图片识别</a><a href="/text">整页文字</a></div>
+  <details><summary>数据与版本</summary><p id="about"></p><pre id="license"></pre></details>
+ </div>
+</main>
+<script src="/ink-data.js"></script>
+<script src="/read-note.js"></script>
+<script src="/ink-groups.js"></script>
+<script src="/stroke-model.js"></script>
+<script src="/ink-context.js"></script>
+<script src="/decode.js"></script>
+<script src="/pen.js"></script>
+</body>
+</html>

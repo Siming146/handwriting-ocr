@@ -107,7 +107,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(data["lines"], [])
 
     def test_mixed_inputs(self):
-        self.assertEqual(self.request("GET", "/health")[1]["primary"], "mixed")
+        self.assertEqual(self.request("GET", "/health")[1]["primary"], "ink")
         self.assertEqual(self.request("GET", "/ink/note-unknown")[0], 404)
         for raw in [blank(), b"invalid image"]:
             status, data = self.request("POST", "/mixed", {"Content-Type": "image/png"}, raw)

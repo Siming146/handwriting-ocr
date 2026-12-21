@@ -14,17 +14,22 @@ from math_ocr import recognize_math
 from math_samples import EXAMPLES, example
 from mixed_ocr import recognize_mixed
 from probe_context import note_example, NOTE_EXAMPLES
+from build_tablet import DATA, TABLET, SCRIPTS
 
 STATIC = Path(__file__).resolve().parent / "web"
-ASSETS = {"/": ("math.html", "text/html"), "/math.css": ("math.css", "text/css"),
+ASSETS = {"/": ("pen.html", "text/html"), "/pen.css": ("pen.css", "text/css"),
+          "/image": ("math.html", "text/html"), "/math.css": ("math.css", "text/css"),
           "/math.js": ("math.js", "text/javascript"),
           "/text": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
           "/app.js": ("app.js", "text/javascript")}
+ASSETS.update({"/"+name: (name, "text/javascript") for name in SCRIPTS if name != DATA.name})
 
 
 class Handler(BaseHTTPRequestHandler):
     def send_data(self, status, content_type, data):
         self.send_response(status)
+        if content_type == "application/octet-stream":
+            self.send_header("Content-Disposition", 'attachment; filename="modu-ink.html"')
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -51,6 +56,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_request():
             return self.reply(403, {"error": "仅允许本机访问。"})
         path = urlsplit(self.path).path
+        if path in ("/tablet", "/ink-data.js"):
+            resource = TABLET if path == "/tablet" else DATA
+            if not resource.is_file():
+                return self.reply(503, {"error": "请运行 build_tablet.py 生成离线版。"})
+            mime = "application/octet-stream" if resource == TABLET else "text/javascript; charset=utf-8"
+            return self.send_data(200, mime, resource.read_bytes())
         if path in ASSETS:
             name, mime = ASSETS[path]
             return self.send_data(200, mime + "; charset=utf-8", (STATIC / name).read_bytes())
@@ -75,7 +86,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(200, "image/png" if page else "image/jpeg", data)
             return self.send_data(204, "text/plain", b"")
         if path == "/health":
-            return self.reply(200, {"app": "handwriting-ocr", "status": "ok", "primary": "mixed"})
+            return self.reply(200, {"app": "handwriting-ocr", "status": "ok", "primary": "ink",
+                                    "tablet": TABLET.exists() and DATA.exists()})
         self.reply(404, {"error": "没有此资源。"})
 
     def do_POST(self):

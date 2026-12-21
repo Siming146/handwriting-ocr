@@ -13,6 +13,11 @@ runs/
 *.pth
 *.bin
 *.npz
+*.hinote
+*.ink.json
+*.mp4
+*.mov
+*.webm
 *.inkml
 *.tgz
 *.jpg
