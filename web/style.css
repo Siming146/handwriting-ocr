@@ -1,0 +1,90 @@
+:root{--ink:#243735;--soft:#64736f;--rule:#e1e6e2;--accent:#156454;--pale:#e5f2eb;--paper:#fff;
+  font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f5f6f2}
+*{box-sizing:border-box}
+[hidden],.icons{display:none!important}
+body,p,h1,h2{margin:0}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+button,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:none;
+  background:transparent;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:500;white-space:nowrap}
+button:hover:not(:disabled){color:var(--accent);background:var(--pale)}
+button:disabled{color:#909b96;cursor:default}
+:focus-visible{outline:3px solid #81b7a5;outline-offset:2px}
+.wrap{width:min(1220px,92%);margin:auto}
+header{background:#fff;border-bottom:1px solid var(--rule)}
+.bar,.controls,.title,footer,footer span,.foot,#actions,.online{display:flex;align-items:center}
+.bar{height:76px;color:var(--soft)}
+.logo{display:grid;place-items:center;width:39px;height:39px;background:var(--accent);color:white;border-radius:12px}
+.logo svg{width:26px;height:26px}
+.bar strong{font:700 25px "KaiTi","STKaiti",serif;letter-spacing:2px;color:#173c34;margin-left:12px}
+.divider{height:19px;border-left:1px solid #d9dfdb;margin:0 17px}
+.online{margin-left:auto;gap:9px;font-size:13px}
+.online i{width:7px;height:7px;border-radius:50%;background:#31845e;box-shadow:0 0 0 4px #edf7f1}
+.online b{font:600 11px Consolas,monospace;border:1px solid var(--rule);padding:2px 5px;border-radius:5px}
+.controls{margin:30px 0 18px;gap:16px}
+.modes{display:flex;gap:2px;border-radius:10px;padding:4px;background:#e7ebe6}
+.modes button{padding:6px 23px;font-weight:600;color:var(--soft)}
+.modes [aria-pressed=true]{background:white;color:var(--accent);box-shadow:0 1px 4px #21382d17}
+small,p,footer{color:var(--soft);font-size:13px}
+select{margin-left:auto;background:white;border:1px solid #dce2dd;height:40px}
+.desk{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
+section{height:clamp(470px,calc(100vh - 255px),830px);display:flex;flex-direction:column;min-width:0;background:var(--paper);
+  border:1px solid #dfe4de;border-radius:17px;overflow:hidden;box-shadow:0 4px 12px #21392a05}
+.title{min-height:65px;border-bottom:1px solid var(--rule);padding:0 17px 0 24px;gap:4px}
+.title>svg{color:var(--accent);margin-right:6px}
+h2{margin-right:auto;font-weight:600;font-size:16px}
+#drop,#empty,#intro{display:flex;flex-direction:column;align-items:center;justify-content:center}
+#drop{flex:1;min-height:0;margin:20px;overflow:auto;padding:16px;background:#fafbf8;
+  border:1.5px dashed #c9d3ca;border-radius:12px}
+#drop.ready{margin-bottom:0;border-color:transparent;background-color:#f2f3ef;
+  background-image:radial-gradient(#daddd7 0.8px,transparent 1px);background-size:12px 12px}
+#drop.active{background:var(--pale);border-color:var(--accent)}
+.sheet{position:relative;background:linear-gradient(90deg,transparent 49%,#abc6b58c 49% 51%,transparent 51%),
+  linear-gradient(transparent 49%,#abc6b58c 49% 51%,transparent 51%),#fff;width:82px;height:82px;
+  box-shadow:0 0 0 6px white,1px 6px 18px #2a523728,-13px 8px 0 4px #d5e9de;
+  transform:rotate(7deg);margin:8px 0 37px;display:grid;place-items:center;border:1px solid #aac9b9}
+.sheet span{font:58px/1 "KaiTi","STKaiti","FangSong",serif;color:#244940}
+.sheet em{width:7px;height:89px;position:absolute;bottom:-11px;right:-11px;transform:rotate(22deg);border-radius:4px;
+  background:linear-gradient(#c99964 9%,#225c4c 9% 84%,#dbba8f 84% 94%,#26392e 94%)}
+h1{font-size:20px;letter-spacing:.5px;font-weight:600}
+p{margin:7px 0 0}
+.primary{background:var(--accent);color:white;padding:11px 24px;font-size:15px;border-radius:9px}
+.primary:hover:not(:disabled){background:#104a40;color:white}
+.primary:disabled{color:white;opacity:.65}
+#choose{margin-top:24px}
+#sample{font-size:13px;color:var(--accent);margin-top:9px}
+#actions{gap:15px;justify-content:space-between;padding:16px 20px}
+#filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#preview{position:relative;min-height:0;width:100%;height:100%}
+#source{display:block;width:100%;height:100%;object-fit:contain;background:white}
+#boxes{position:absolute;inset:0;width:100%;height:100%}
+polygon{fill:#15846109;stroke:#18866177;stroke-width:1;vector-effect:non-scaling-stroke;cursor:pointer}
+polygon:hover,polygon.current{fill:#fec84940;stroke:#a56b14;stroke-width:1.5}
+#empty{flex:1;color:#64736f;padding-top:34px}
+#empty>svg{width:35px;height:35px;stroke-width:1.2;color:#9aaba2;margin:0 0 17px}
+#empty strong{font-size:17px;font-weight:500}
+.foot,footer{justify-content:space-between;gap:10px;flex-wrap:wrap}
+.foot{padding:14px 22px;min-height:45px}
+#rows{flex:1;overflow:auto;padding:10px 14px;border-bottom:1px solid var(--rule)}
+.row{display:flex;align-items:baseline;gap:10px;padding:12px 10px;border-bottom:1px solid #edf0eb}
+.row:focus-within{background:#f4f8f4;border-radius:9px}
+.row span{font:13px Consolas,monospace;color:#77867f}
+textarea{flex:1;background:transparent;border:0;resize:none;padding:0;overflow:hidden;min-width:0;
+  font-size:17px;line-height:1.8;field-sizing:content}
+@supports not (field-sizing:content){textarea{overflow:auto;min-height:4em;resize:vertical}}
+textarea:focus{outline:0}
+.row small{font:12px Consolas,monospace;color:#36725b;background:#edf6f1;border-radius:5px;padding:3px 5px}
+.row small.low{color:#945317;background:#fbf0dd}
+footer{padding:20px 4px 25px;font-size:12px}
+footer span{gap:6px}
+footer svg{width:15px;height:15px}
+#notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:10px 20px;
+  border-radius:10px;background:var(--ink);color:white;box-shadow:0 4px 20px #0002;text-align:center}
+@media(max-width:800px){
+  .desk{grid-template-columns:1fr;gap:15px}.bar{height:64px;font-size:13px}
+  .controls{margin:19px 0 13px}#tip,.online b{display:none}
+  section{height:450px}section+section{height:350px}
+  section:has(#preview:not([hidden])){height:clamp(320px,54vh,450px)}
+  .title{min-height:55px;padding:0 10px 0 14px}.title button{padding:7px}
+  #drop{margin:13px}.modes button{padding:6px 17px}#notice{width:max-content;max-width:90%}
+}
