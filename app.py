@@ -15,6 +15,7 @@ from math_samples import EXAMPLES, example
 from mixed_ocr import recognize_mixed
 from probe_context import note_example, NOTE_EXAMPLES
 from build_tablet import DATA, TABLET, SCRIPTS
+from review_ink import review
 
 STATIC = Path(__file__).resolve().parent / "web"
 ASSETS = {"/": ("pen.html", "text/html"), "/pen.css": ("pen.css", "text/css"),
@@ -94,9 +95,12 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if not self.local_request():
             return self.reply(403, {"error": "仅允许本机访问。"})
-        if url.path not in ("/ocr", "/math", "/mixed"):
+        if url.path not in ("/ocr", "/math", "/mixed", "/review-ink"):
             return self.reply(404, {"error": "没有此接口。"})
-        if self.headers.get_content_type() not in ("image/png", "image/jpeg", "image/webp"):
+        if url.path == "/review-ink":
+            if self.headers.get_content_type() != "application/json":
+                return self.reply(415, {"error": "请选择单行笔迹坐标。"})
+        elif self.headers.get_content_type() not in ("image/png", "image/jpeg", "image/webp"):
             return self.reply(415, {"error": "请选择 JPG、PNG 或 WebP 图片。"})
         length = self.headers.get("Content-Length", "")
         if not length.isdecimal() or len(length) > 9 or not 0 < int(length) <= MAX_BYTES:
@@ -104,7 +108,9 @@ class Handler(BaseHTTPRequestHandler):
         params = parse_qs(url.query)
         try:
             raw = self.rfile.read(int(length))
-            if url.path == "/mixed":
+            if url.path == "/review-ink":
+                result = review(raw)
+            elif url.path == "/mixed":
                 result = recognize_mixed(raw)
             elif url.path == "/math":
                 result = recognize_math(raw, params.get("mode", ["formula"])[0])

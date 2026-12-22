@@ -114,6 +114,15 @@ class WebTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertIn("error", data)
 
+    def test_local_review_requires_valid_ink(self):
+        self.assertEqual(self.request("POST", "/review-ink", body=b"[]")[0], 415)
+        headers = {"Content-Type": "application/json"}
+        for bad in (b"not json", b"[]", b"[[[1]]]", b"[[[NaN, 0]]]", b"[[[0, true]]]"):
+            self.assertEqual(self.request("POST", "/review-ink", headers, bad)[0], 400)
+        with patch("review_ink.recognize", return_value={"text": "这是中文"}):
+            code, out = self.request("POST", "/review-ink", headers, b"[[[1,2],[5,6]]]")
+        self.assertEqual((code, out), (200, {"text": "这是中文", "formula": ""}))
+
     def test_math_blank_and_bad_mode(self):
         headers = {"Content-Type": "image/png"}
         for mode in ("symbol", "formula", "unknown"):

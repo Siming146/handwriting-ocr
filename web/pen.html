@@ -63,7 +63,8 @@
     <button id="asMath" class="outline">数学</button><button id="asText" class="outline">文字</button></div>
    </div>
    <div id="message" role="status"></div>
-   <div class="toolbar bottom"><button id="reset" hidden>查看整页</button><span class="fill"></span><button id="copy" class="outline" disabled>复制结果</button></div>
+   <div class="toolbar bottom"><button id="reset" hidden>查看整页</button><span class="fill"></span><button id="review" class="outline" hidden>本机逐行复核</button><button id="copy" class="outline" disabled>复制结果</button></div>
+   <small id="reviewInfo" hidden>复核会把当前笔画坐标交给这台电脑上的文字和公式模型，原笔迹保留。</small>
   </section>
  </div>
  <div class="help">
@@ -79,6 +80,7 @@
 <script src="/stroke-model.js"></script>
 <script src="/ink-context.js"></script>
 <script src="/decode.js"></script>
+<script src="/ink-lines.js"></script>
 <script src="/pen.js"></script>
 </body>
 </html>

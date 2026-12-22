@@ -43,6 +43,14 @@ h1{font-size:17px}
 #result button.text{background:#eff3f8;color:#31425a}
 #result button.unknown{background:#fcf1d8;color:#825800}
 #result button.active{outline:2px solid var(--teal)}
+#result .denseRow button{font-size:18px;min-width:18px;padding:1px 4px}
+#result button.lineNumber{font:12px/1.8 system-ui;color:var(--teal);border:1px solid var(--line);margin-right:6px}
+#result button.lineNumber.focus{color:white;background:var(--teal)}
+#result .comparison textarea{width:100%;resize:vertical;border:1px solid #cdded5;border-radius:6px;padding:6px;font:15px/1.5 system-ui;color:#254c41}
+#result .comparison button{font:13px/1.65 system-ui;color:var(--teal);margin-right:8px}
+#result summary{font:13px/1.8 system-ui;color:var(--muted)}
+#reviewInfo{font-size:12px;color:var(--muted);margin-top:6px}
+.bottom{flex-wrap:wrap}
 #choices{margin-top:12px;padding:10px;border:1px solid var(--line);background:#fbfcfa;border-radius:10px;font-size:13px}
 #choices input{cursor:text;min-width:0;flex:1;width:50px}
 #choices button{padding:5px 10px}

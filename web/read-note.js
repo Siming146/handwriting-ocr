@@ -124,22 +124,34 @@ async function readHiNote(buffer) {
     page.canvas_width = width;
     strokesLeft -= count;
     if (strokesLeft < 0) fail("笔画过多，请分段导入。");
-    let pos = 136, layout;
+    let pos = 136, layout, extended;
     for (let s = 0; s < count; s++) {
       if (pos + 184 > data.length) fail("笔迹数据不完整。");
-      const ver = u32(pos + 8), n = u32(pos + 168);
+      const ver = u32(pos + 8);
+      // The same 1.2 tag describes two different section directories.
+      const a = u32(pos + 32), b = u32(pos + 36), c = u32(pos + 40);
+      const large = a === 84 && b === 52 && c === 136;
+      if (large && (version !== 0x10001 || ver !== 0x10002 || pos + 204 > data.length))
+        fail("扩展笔画头无效。");
+      if (ver === 0x10002 && !large && !(a === 68 && b === 48 && c === 116) && (a || b || c))
+        fail("未知的笔画分段格式。");
+      const base = pos + (large ? 20 : 0), n = u32(base + 168);
       if (u32(pos) !== 48 || u32(pos + 4) || ![0x10000, 0x10001, 0x10002].includes(ver)
-          || (layout && layout !== ver) || !n || u32(pos + 172) !== 36)
+          || (layout && layout !== ver) || (s && extended !== large) || !n || u32(base + 172) !== 36)
         fail("无法读取此版本的笔画记录。");
       layout = ver;
+      extended = large;
       pointsLeft -= n;
       if (pointsLeft < 0) fail("轨迹点过多，请分段导入。");
       const legacy = ver === 0x10000;
-      const start = pos + (legacy ? 180 : 184);
+      const start = base + (legacy ? 180 : 184);
       const stop = legacy ? pos + 48 + u32(pos + 12) : start + n * 36;
+      if (extended && (u32(pos + 44) !== 20 + n * 36 || pos + 48 + u32(pos + 12) !== stop))
+        fail("扩展笔画分段长度不符。");
       if (stop > data.length || start + n * 36 > stop) fail("笔画长度无效。");
       const stroke = [];
-      let shape = n > 1, freehand = true;
+      let shape = n > 1, freehand = true, previousIndex = 0;
+      const clipped = extended && n > 1 && u32(start + 28) === 6;
       for (let i = 0; i < n; i++) {
         const q = start + i * 36 + (legacy ? 4 : 0);
         const x = v.getFloat32(q), y = v.getFloat32(q + 4), t = u32(q + 8);
@@ -147,8 +159,14 @@ async function readHiNote(buffer) {
         if (!(Math.abs(x) <= 1e6 && Math.abs(y) <= 1e6 && pressure >= 0 && pressure <= 1)
             || (i && t < stroke[i - 1][2])) fail("轨迹的坐标、时间或压感无效。");
         if (state !== 4) shape = false;
-        if (i === 0 ? state !== 4 && !(n === 1 && state === 5)
-                    : state !== 6 && !(i === n - 1 && state === 5)) freehand = false;
+        if (clipped) {
+          const index = v.getFloat32(q + 32);
+          if ((!i && t !== 0) || state !== (i === n - 1 ? 5 : 6)
+              || !Number.isInteger(index) || index <= previousIndex)
+            fail("不支持此裁剪笔画的事件顺序。");
+          previousIndex = index;
+        } else if (i === 0 ? state !== 4 && !(n === 1 && state === 5)
+                           : state !== 6 && !(i === n - 1 && state === 5)) freehand = false;
         stroke.push([x, y, t, pressure]); // t is relative to this stroke, never the page.
       }
       if (!shape && !freehand) fail("不支持此笔画的事件顺序。");
@@ -157,6 +175,15 @@ async function readHiNote(buffer) {
       pos = stop;
     }
     const left = data.length - pos;
+    if (extended) {
+      const tail = data.length - 32;
+      if (u32(88) + 124 !== data.length || u32(116) + 124 !== pos || left < 72
+          || u32(pos) !== 40 || u32(pos + 4) !== 3 || u32(pos + 8) !== 0x10000
+          || left !== 72 + u32(pos + 12) || u32(tail) !== 32 || u32(tail + 4) !== 4
+          || u32(tail + 8) !== 0x10000 || u32(tail + 12) !== 0)
+        fail("扩展笔迹页长度或结尾无效。");
+      return;
+    }
     const footer = left >= 40 && u32(pos) === 40 && u32(pos + 4) === 3 && left === 40 + u32(pos + 12);
     const ver = layout || version;
     if (!footer && !(ver === 0x10000 && left === 40) && !(ver === 0x10001 && left === 72))

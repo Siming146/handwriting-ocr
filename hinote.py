@@ -61,21 +61,34 @@ def _pencil(data, page, budget):
     budget.strokes -= count
     if budget.strokes < 0:
         raise InputError("笔画过多，请分段导入。")
-    pos, layout = 136, None
+    pos, layout, extended = 136, None, None
     for _ in range(count):
         if pos + 184 > len(data):
             raise InputError("笔迹数据不完整。")
-        ver, n = u32(pos + 8), u32(pos + 168)
+        ver = u32(pos + 8)
+        sections = struct.unpack_from(">III", data, pos + 32)
+        # Both 1.2 variants use the same version tag. Identify the complete section
+        # directory before choosing point offsets. Never scan for a plausible count.
+        large = sections == (84, 52, 136)
+        if large and (version != 0x10001 or ver != 0x10002 or pos + 204 > len(data)):
+            raise InputError("扩展笔画头无效。")
+        if ver == 0x10002 and not large and sections not in ((68, 48, 116), (0, 0, 0)):
+            raise InputError("未知的笔画分段格式。")
+        base = pos + (20 if large else 0)
+        n = u32(base + 168)
         if (u32(pos) != 48 or u32(pos + 4) or ver not in (0x10000, 0x10001, 0x10002)
-                or layout not in (None, ver) or not n or u32(pos + 172) != 36):
+                or layout not in (None, ver) or extended not in (None, large)
+                or not n or u32(base + 172) != 36):
             raise InputError("无法读取此版本的笔画记录。")
-        layout = ver
+        layout, extended = ver, large
         budget.points -= n
         if budget.points < 0:
             raise InputError("轨迹点过多，请分段导入。")
         legacy = ver == 0x10000
-        start = pos + (180 if legacy else 184)
+        start = base + (180 if legacy else 184)
         stop = pos + 48 + u32(pos + 12) if legacy else start + n * 36
+        if extended and (u32(pos + 44) != 20 + n * 36 or pos + 48 + u32(pos + 12) != stop):
+            raise InputError("扩展笔画分段长度不符。")
         if not start + n * 36 <= stop <= len(data):
             raise InputError("笔画长度无效。")
         stroke, states = [], []
@@ -93,11 +106,26 @@ def _pencil(data, page, budget):
         elif n == 1:
             if states[0] not in (4, 5):
                 raise InputError("不支持此单点笔画的事件。")
+        elif extended and states[0] == 6:
+            # An edited fragment may begin with a move. The source indices survive clipping.
+            indices = [struct.unpack_from(">f", data, start + 36*i + 32)[0] for i in range(n)]
+            if (stroke[0][2] != 0 or states[-1] != 5 or any(v != 6 for v in states[:-1])
+                    or not all(v > 0 and v.is_integer() for v in indices)
+                    or any(a >= b for a, b in zip(indices, indices[1:]))):
+                raise InputError("不支持此裁剪笔画的事件顺序。")
         elif states[0] != 4 or states[-1] not in (5, 6) or any(v != 6 for v in states[1:-1]):
             raise InputError("不支持此笔画的事件顺序。")
         page["strokes"].append(stroke)
         pos = stop
     left = len(data) - pos
+    if extended:
+        # Both lengths are relative to byte 124. Type 3 can carry shape metadata.
+        if (u32(88) + 124 != len(data) or u32(116) + 124 != pos or left < 72
+                or struct.unpack_from(">III", data, pos) != (40, 3, 0x10000)
+                or left != 72 + u32(pos + 12)
+                or struct.unpack_from(">IIII", data, len(data) - 32) != (32, 4, 0x10000, 0)):
+            raise InputError("扩展笔迹页长度或结尾无效。")
+        return
     footer = left >= 40 and u32(pos) == 40 and u32(pos + 4) == 3 and left == 40 + u32(pos + 12)
     if not footer and left != {0x10000: 40, 0x10001: 72}.get(layout or version):
         raise InputError("笔迹结尾不完整或版本不受支持。")

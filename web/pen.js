@@ -2,10 +2,12 @@
 (() => {
   const $ = id => document.getElementById(id);
   const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
-  const fresh = () => ({strokes:[],fixes:{},history:[],source:"手写"});
+  const fresh = () => ({strokes:[],fixes:{},reviews:{},history:[],source:"手写"});
   let pages=[fresh()], index=0, tool="pen", down=null, selection=null, selected=null;
   let timer=0, animation=0, replaying=false, demo=0, view, lines=[], dirty=false;
   const current=()=>pages[index];
+  let generation=0, pending=false, checking=false, rowList=[], focused=null;
+  const desktop=location.protocol==="http:"&&["127.0.0.1","localhost"].includes(location.hostname);
 
   function tell(s, warn=false) {
     $("message").textContent=s;
@@ -22,7 +24,7 @@
   function fit(page) {
     const r=canvas.getBoundingClientRect();
     if (!page.strokes.length) return [0,0,r.width,r.height];
-    const [x,y,X,Y]=strokeBounds(page.strokes), m=Math.max(3,(X-x)*.075,(Y-y)*.075);
+    const [x,y,X,Y]=strokeBounds(page.strokes), m=Math.max(3,Math.max(X-x,Y-y)*(page.strokes.length>120?.025:.075));
     return [x-m,y-m,X-x+2*m,Y-y+2*m];
   }
   function resize() {
@@ -49,13 +51,14 @@
       ctx.strokeStyle="#1f8e6b";ctx.lineWidth=1.3/k;
       ctx.setLineDash([5/k,4/k]);ctx.strokeRect(a,b,c-a,e-b);ctx.setLineDash([]);
     }
-    const focus=new Set(selected?.ids);
+    const focus=new Set(selected?.ids||focused);
+    const width=page.strokes.length>120?Math.max(.7,Math.min(1.6,1.45*k)):2.15;
     let total=0;
     for (const [i,s] of page.strokes.entries()) {
       if (total>=limit) break;
       const n=Math.min(s.length,limit-total);
       ctx.strokeStyle=ctx.fillStyle=focus.has(i)?"#039568":"#192e2c";
-      const thick=focus.has(i)?3.1:2.15;
+      const thick=focus.has(i)?width*1.42:width;
       ctx.lineWidth=thick/k;
       ctx.beginPath(); ctx.moveTo(s[0][0],s[0][1]);
       for(let j=1;j<n;j++) ctx.lineTo(s[j][0],s[j][1]);
@@ -73,12 +76,15 @@
     $("undo").disabled=!p.history.length;
     $("clear").disabled=$("replay").disabled=!count;
     $("save").disabled=!pages.some(p=>p.strokes.length);
-    $("copy").disabled=!lines.length;
+    $("copy").disabled=pending || checking || !lines.length;
+    $("review").hidden=$("reviewInfo").hidden=!desktop || !lines.length;
+    $("review").disabled=pending || checking;
+    $("review").textContent=checking?"复核中…":"本机逐行复核";
     $("reset").hidden=!selection;
     $("replay").textContent=replaying?"停止":"回放";
   }
   function choose(token) {
-    selected=token;
+    selected=token;focused=null;
     $("choices").hidden=!token;
     if(token) {
       $("picked").textContent="第 "+token.ids.map(id=>id+1).join("、")+" 笔";
@@ -91,7 +97,9 @@
         $("alternatives").append(b);
       }
     }
-    for(const b of $("result").querySelectorAll("button")) b.classList.toggle("active",token?.ids.join()===b.dataset.id);
+    for(const b of $("result").querySelectorAll("button[data-id]"))
+      b.classList.toggle("active",!!token&&token.ids.join()===b.dataset.id);
+    for(const b of $("result").querySelectorAll(".lineNumber"))b.classList.remove("focus");
     draw();
   }
   function fix(value,role) {
@@ -100,11 +108,73 @@
     current().fixes[selected.ids.join()]={value:value.trim(),role};
     read();
   }
-  function read() {
+  function attachReview(item, value){
+    const {row,key}=item;
+    const panel=document.createElement("div");
+    panel.className="comparison";
+    const field=document.createElement("textarea");
+    const preferFormula=value.formula&&!/[\u3400-\u9fff]/.test(value.text);
+    field.value=value.choice??(preferFormula?value.formula:value.text||value.formula||"");
+    field.rows=2;field.setAttribute("aria-label","复核转写");
+    function revise(){
+      current().reviews[key]={...value,choice:field.value};
+      dirty=true;
+    }
+    field.oninput=revise;
+    panel.append(field);
+    if(value.text && value.formula){
+      for(const [label,content] of [["文字",value.text],["公式",value.formula]]){
+        const b=document.createElement("button");b.textContent=label;
+        b.onclick=()=>{field.value=content;revise();};
+        panel.append(b);
+      }
+    }
+    item.field=field;
+    const candidates=document.createElement("details"),label=document.createElement("summary");
+    label.textContent="查看单字候选";
+    candidates.append(label,...Array.from(row.childNodes).filter(child=>child!==item.focus));
+    row.append(panel,candidates);
+  }
+  function addLine(page,ids,line,dense){
+    const row=document.createElement("div");
+    const members=line.flatMap(t=>t.ids.map(i=>ids[i])).sort((a,b)=>a-b);
+    const item={row,members,key:members.join()};
+    rowList.push(item);
+    lines.push(line);
+    if(dense) {
+      row.className="denseRow";
+      const focus=document.createElement("button");
+      focus.className="lineNumber";focus.textContent="第 "+lines.length+" 行";focus.title="高亮这一行原笔迹";
+      focus.onclick=()=>{
+        const previous=focused;
+        choose(null);focused=previous===members?null:members;
+        for(const n of $("result").querySelectorAll(".lineNumber"))n.classList.toggle("focus",!!focused&&n===focus);
+        draw();
+      };
+      item.focus=focus;
+      row.append(focus);
+    }
+    for(const t of line){
+      t.ids=t.ids.map(i=>ids[i]);
+      const key=t.ids.join();
+      if(Object.hasOwn(page.fixes,key))Object.assign(t,page.fixes[key]);
+      const b=document.createElement("button");
+      b.textContent=t.value;b.className=t.role;b.dataset.id=key;
+      b.title="第 "+t.ids.map(i=>i+1).join("、")+" 笔";
+      b.onclick=()=>choose(t===selected?null:t);
+      if(t.space)row.append(" ");
+      row.append(b);
+    }
+    if(page.reviews[item.key])attachReview(item,page.reviews[item.key]);
+    $("result").append(row);
+  }
+  async function read() {
     clearTimeout(timer);
+    const job=++generation;
     const page=current(), strokes=page.strokes;
-    selected=null; $("choices").hidden=true;
-    lines=[]; $("result").replaceChildren(); draw();
+    selected=null;focused=null; $("choices").hidden=true;
+    lines=[];rowList=[];pending=true;checking=false;
+    $("result").replaceChildren();draw();controls();
     try {
       const start=performance.now();
       const ids=strokes.map((_,i)=>i).filter(i=>{
@@ -119,32 +189,34 @@
         tell(page.source==="华为"?"仅显示笔迹层，自动图形不参与整页识别。":"原笔迹不会被替换。");
         return;
       }
-      if (ids.length>360 || ids.reduce((n,i)=>n+strokes[i].length,0)>70000) {
-        tell("选区笔迹较多，请用框选工具选取其中一行。",true); return;
-      }
-      lines=InkEngine.read(ids.map(i=>strokes[i]),$("mode").value);
-      for(const line of lines) {
-        const row=document.createElement("div");
-        for(const t of line) {
-          t.ids=t.ids.map(i=>ids[i]);
-          const key=t.ids.join();
-          if(Object.hasOwn(page.fixes,key)) Object.assign(t,page.fixes[key]);
-          const b=document.createElement("button");
-          b.textContent=t.value; b.className=t.role; b.dataset.id=key;
-          b.title="第 "+t.ids.map(i=>i+1).join("、")+" 笔";
-          b.onclick=()=>choose(t===selected?null:t);
-          if(t.space) row.append(" ");
-          row.append(b);
+      const mode=$("mode").value;
+      const batches=inkBatches(strokes,ids,mode);
+      let failed=0;
+      for(const [n,batch] of batches.entries()){
+        if(batches.length>1){
+          tell("正在分行识别 "+(n+1)+" / "+batches.length);
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(job!==generation)return;
         }
-        $("result").append(row);
+        let rows;
+        try {
+          rows=InkEngine.read(batch.ids.map(i=>strokes[i]),mode,batch.oneLine);
+        }catch(error){
+          if(batches.length===1)throw error;
+          failed++;
+          rows=[[{ids:batch.ids.map((_,i)=>i),value:"待框选",role:"unknown",options:[]}]];
+        }
+        for(const line of rows)addLine(page,batch.ids,line,batches.length>1);
       }
       const time=Math.round(performance.now()-start);
-      const msg=(selection?"选区 "+ids.length+" 笔 · ":"")+time+" ms · 点击候选，查看对应笔画。";
-      tell(msg+(page.shapes?.length && !selection?" 已略过自动图形。":""));
+      const msg=(selection?"选区 ":"")+ids.length+" 笔 · "+lines.length+" 行 · "+time+" ms";
+      tell(msg+(failed?" · "+failed+" 行需要单独框选。":batches.length>1?" · 点击行号高亮原稿。":" · 点击候选查看笔画。")+
+           (page.shapes?.length && !selection?" 已略过自动图形。":""),!!failed);
     } catch(e) {tell(e.message||"无法识别这组笔迹。",true);}
-    finally {controls();}
+    finally {if(job===generation){pending=false;controls();}}
   }
   function stop() {
+    generation++;pending=false;checking=false;
     clearTimeout(timer);cancelAnimationFrame(animation);
     replaying=false;down=null;
   }
@@ -153,7 +225,7 @@
   }
   function remember() {
     const p=current();
-    p.history.push({strokes:p.strokes.slice(),fixes:{...p.fixes},shapes:p.shapes?.slice(),view:p.view});
+    p.history.push({strokes:p.strokes.slice(),fixes:{...p.fixes},reviews:{...p.reviews},shapes:p.shapes?.slice(),view:p.view});
     if(p.history.length>40)p.history.shift();
     dirty=true;
   }
@@ -172,7 +244,7 @@
     const i=p.strokes.findLastIndex(hit);
     if(i>=0) {
       if(!down.changed)remember();
-      down.changed=true;p.strokes.splice(i,1);p.fixes={};
+      down.changed=true;p.strokes.splice(i,1);p.fixes={};p.reviews={};
       p.shapes=p.shapes?.filter(a=>a!==i).map(a=>a>i?a-1:a);
     }
   }
@@ -193,7 +265,7 @@
     }
     if(down || (e.button!==0 && e.button!==5)) return;
     e.preventDefault();stop();canvas.setPointerCapture(e.pointerId);
-    selected=null;selection=null;$("choices").hidden=true;
+    selected=null;focused=null;selection=null;$("choices").hidden=true;
     down={id:e.pointerId,start:point(e),tool:e.button===5?"eraser":tool};
     if(down.tool==="pen") {remember();current().strokes.push([down.start]);}
     else move(e);
@@ -213,7 +285,7 @@
   };
   for(const b of $("tools").children)b.onclick=()=>setTool(b.id);
   $("undo").onclick=()=>{const p=current();if(p.history.length){Object.assign(p,p.history.pop());dirty=true;go(index);}};
-  $("clear").onclick=()=>{remember();Object.assign(current(),{strokes:[],fixes:{},shapes:[],view:null});go(index);};
+  $("clear").onclick=()=>{remember();Object.assign(current(),{strokes:[],fixes:{},reviews:{},shapes:[],view:null});go(index);};
   $("reset").onclick=()=>{selection=null;setTool("pen");read();};
   $("mode").onchange=()=>{stop();read();};
   $("prev").onclick=()=>go(index-1);
@@ -239,12 +311,32 @@
     a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);
   }
   $("save").onclick=()=>{
-    const notes=pages.map(({strokes,fixes,shapes,view,source})=>({strokes,fixes,shapes,view,source}));
+    const notes=pages.map(({strokes,fixes,reviews,shapes,view,source})=>({strokes,fixes,reviews,shapes,view,source}));
     download("modu-"+Date.now()+".json",JSON.stringify({format:"modu-1",pages:notes}));
     dirty=false;tell("请在下载目录确认已保存的笔迹文件。");
   };
+  $("review").onclick=async()=>{
+    if(!desktop || checking || pending || down || !lines.length)return;
+    const job=generation,page=current();
+    checking=true;controls();
+    try{
+      for(const [j,item] of rowList.entries()){
+        if(item.field)continue;
+        tell("本机复核中 "+(j+1)+" / "+rowList.length);
+        const data=item.members.map(i=>page.strokes[i].map(([x,y])=>[x,y]));
+        const res=await fetch("/review-ink",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+        const alt=await res.json();
+        if(job!==generation)return;
+        if(!res.ok)throw Error(alt.error||"本机复核不可用。");
+        page.reviews[item.key]=alt;
+        attachReview(item,alt);
+      }
+      tell("复核完成。可编辑各行文字，复制时优先使用复核框内容。");
+    }catch(e){if(job===generation)tell(e.message,true);}
+    finally{if(job===generation){checking=false;controls();}}
+  };
   $("copy").onclick=async()=>{
-    const value=lines.map(line=>line.map((t,i)=>{
+    const value=lines.map((line,j)=>rowList[j].field?.value??line.map((t,i)=>{
       const han=/[\u3400-\u9fff]/;
       return (t.space&&!han.test(t.value)&&!han.test(line[i-1]?.value)?" ":"")+t.value;
     }).join("")).join("\n");
@@ -265,6 +357,10 @@
       const shapes=p.shape_indices||p.shapes;
       if(Array.isArray(shapes))out.shapes=shapes.filter(Number.isInteger);
       if(!huawei){
+        for(const [key,v] of Object.entries(p.reviews||{})){
+          if(!/^\d+(,\d+)*$/.test(key)||!v||typeof v!=="object")continue;
+          out.reviews[key]=Object.fromEntries(["text","formula","choice"].filter(k=>typeof v[k]==="string").map(k=>[k,v[k].slice(0,4000)]));
+        }
         for(const [key,v] of Object.entries(p.fixes||{})) {
           if(/^\d+(,\d+)*$/.test(key)&&typeof v?.value==="string"&&["math","text"].includes(v.role))
             out.fixes[key]={value:v.value.slice(0,60),role:v.role};
@@ -288,7 +384,7 @@
       if(pages.length===1&&!current().strokes.length&&!dirty)pages=[];
       const begin=pages.length;
       pages.push(...imported);go(begin);
-      if(!$("message").classList.contains("warn"))
+      if(!pending&&!$("message").classList.contains("warn"))
         tell("已导入 "+imported.length+" 页手写层。可以切换页面，或框选一行重新识别。");
     }catch(err){tell("导入失败。"+err.message,true);}
   };

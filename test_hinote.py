@@ -41,6 +41,33 @@ def pencil(version=0x10002, shape=False):
     return bytes(file) + b"".join(records) + footer
 
 
+def extended_pencil():
+    """An extended 1.2 record, including a clipped stroke and type-4 trailer."""
+    raw = bytearray(pencil()[:136])
+    for clipped in [False, True]:
+        header = bytearray(204)
+        n = 3
+        struct.pack_into(">IIII", header, 0, 48, 0, 0x10002, 156+36*n)
+        struct.pack_into(">IIII", header, 32, 84, 52, 136, 20+36*n)
+        struct.pack_into(">II", header, 188, n, 36)
+        raw.extend(header)
+        for i, state in enumerate([6 if clipped else 4, 6, 5]):
+            raw.extend(struct.pack(">ffIf12xIf", 9+i, 10-i, 10*i, .5, state, i+(7 if clipped else 0)))
+    struct.pack_into(">I", raw, 116, len(raw)-124)
+    raw.extend(struct.pack(">4I24x4I16x", 40, 3, 0x10000, 0, 32, 4, 0x10000, 0))
+    struct.pack_into(">I", raw, 88, len(raw)-124)
+    return bytes(raw)
+
+
+def malformed_extended():
+    raw = extended_pencil()
+    yield raw[:-1]
+    for pos in [88, 116, 136+12, 136+36, 136+44, 136+192, 136+312+204+32, len(raw)-28]:
+        bad = bytearray(raw)
+        struct.pack_into(">I", bad, pos, 0)
+        yield bytes(bad)
+
+
 def note(numbers=(3, 1), method=zipfile.ZIP_DEFLATED, empty=False, extra=""):
     out = BytesIO()
     with zipfile.ZipFile(out, "w", method) as z:
@@ -57,6 +84,13 @@ def note(numbers=(3, 1), method=zipfile.ZIP_DEFLATED, empty=False, extra=""):
 
 
 class HiNoteTests(unittest.TestCase):
+    def test_extended_and_clipped(self):
+        page, = parse_hinote(extended_pencil())["pages"]
+        self.assertEqual(page["strokes"], [[[9, 10, 0, .5], [10, 9, 10, .5], [11, 8, 20, .5]]]*2)
+        for damaged in malformed_extended():
+            with self.assertRaises(InputError):
+                parse_hinote(damaged)
+
     def test_all_layouts_preserve_strokes_and_per_stroke_time(self):
         for layout in (0x10000, 0x10001, 0x10002):
             with self.subTest(layout=layout):
@@ -114,11 +148,12 @@ class HiNoteTests(unittest.TestCase):
     @unittest.skipUnless(NODE, "optional Node with native deflate-raw streams")
     def test_browser_agrees_point_for_point(self):
         fixtures = [pencil(v) for v in (0x10000, 0x10001, 0x10002)]
-        fixtures.extend([note(), note(method=zipfile.ZIP_STORED)])
+        fixtures.extend([note(), note(method=zipfile.ZIP_STORED), extended_pencil()])
         if SAMPLE.is_file():
             fixtures.append(SAMPLE.read_bytes())
         expected = [parse_hinote(f) for f in fixtures]
         invalid = [note(empty=True), note((2, 2)), note(extra="a" * (1024 * 1024)), pencil()[:-4]]
+        invalid.extend(malformed_extended())
         payload = [base64.b64encode(f).decode() for f in fixtures + invalid]
         script = (ROOT / "web/read-note.js").read_text(encoding="utf-8") + """
         try { new DecompressionStream('deflate-raw'); } catch { process.exit(77); }

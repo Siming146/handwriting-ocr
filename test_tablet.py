@@ -9,6 +9,28 @@ from build_tablet import DATA, ROOT, SCRIPTS, TABLET, WEB
 
 
 class BundleTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "install Node for page partition tests")
+    def test_dense_page_preserves_every_stroke_and_delayed_writing(self):
+        code = """
+        const assert=require('node:assert/strict');
+        const strokes=[];
+        for(let y=0;y<20;y++)
+          for(let x=0;x<52;x++)strokes.push([[x*20,y*50],[x*20+7,y*50+16]]);
+        strokes.push([[4,5],[4,7]]);
+        const ids=strokes.map((_,i)=>i);
+        const batches=inkBatches(strokes,ids,'mixed');
+        assert.equal(batches.length,20);
+        assert.equal(batches[0].ids.at(-1),1040);
+        assert.deepEqual(batches.flatMap(b=>b.ids).sort((a,b)=>a-b),ids);
+        assert.throws(()=>inkBatches(strokes,ids,'single'));
+        const long=ids.map(i=>[[i*10,3],[i*10+6,6]]);
+        const pieces=inkBatches(long,ids,'mixed');
+        assert.ok(pieces.every(b=>b.ids.length<=144));
+        assert.deepEqual(pieces.flatMap(b=>b.ids),ids);
+        """
+        source = (WEB/"ink-lines.js").read_text(encoding="utf-8")
+        subprocess.run(["node", "-e", source+code], cwd=ROOT, check=True)
+
     def test_entry_order(self):
         source = (WEB/"pen.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'<script src="/([^"]+)"></script>', source), SCRIPTS)

@@ -20,7 +20,7 @@ TABLET = ROOT / "outputs" / "modu-ink.html"
 DATA = ROOT / "models" / "ink-data.js"
 TEMPLATES = ROOT / "models" / "hanzi-v1.json"
 SCRIPTS = ["ink-data.js", "read-note.js", "ink-groups.js", "stroke-model.js", "ink-context.js",
-           "decode.js", "pen.js"]
+           "decode.js", "ink-lines.js", "pen.js"]
 
 
 def sample_points(strokes):

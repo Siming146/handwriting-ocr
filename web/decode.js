@@ -311,14 +311,15 @@ const InkEngine = (() => {
     }
     return tokens;
   }
-  function read(strokes,mode="mixed"){
+  function read(strokes,mode="mixed",oneLine=false){
     if(!strokes.length)return [];
     const boxes=strokes.map(s=>box([s])), unit=quantile(boxes.map(b=>b.size),.7);
     if(mode==="single"){
       const idx=boxes.map((_,i)=>i);
       return [[classify(idx,strokes,boxes,unit,mode,hanzi(strokes))]];
     }
-    return rows(boxes).map(ids=>context(split(ids,strokes,boxes,mode,unit),mode,unit,strokes));
+    const lines=oneLine?[boxes.map((_,i)=>i)]:rows(boxes);
+    return lines.map(ids=>context(split(ids,strokes,boxes,mode,unit),mode,unit,strokes));
   }
   return {read};
 })();
