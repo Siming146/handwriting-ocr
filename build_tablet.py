@@ -22,8 +22,10 @@ TABLET = ROOT / "outputs" / "modu-ink.html"
 DATA = ROOT / "models" / "ink-data.js"
 TEMPLATES = ROOT / "models" / "hanzi-v1.json"
 SHAPE = ROOT / "models" / "hanzi-shape-v1.json"
+FRAGMENTS = ROOT / "models" / "fragment-context-v1.json"
 SCRIPTS = ["ink-data.js", "read-note.js", "ink-groups.js", "stroke-model.js", "ink-context.js",
-           "han-shape.js", "ink-sums.js", "roles.js", "decode.js", "ink-lines.js", "pen.js"]
+           "han-shape.js", "ink-sums.js", "roles.js", "fragment-field.js", "fragments.js",
+           "decode.js", "ink-lines.js", "pen.js"]
 
 
 def language_prior(labels):
@@ -110,7 +112,7 @@ def demos():
 
 
 def assemble():
-    from role_samples import examples as role_examples
+    from role_samples import examples as role_examples, joined_demo
     from trajectory import export_model
     from ink_groups import export_groups
     from train_ink_context import export_context
@@ -119,16 +121,20 @@ def assemble():
     groups = export_groups()
     context = export_context()
     shape = json.loads(SHAPE.read_bytes()) if SHAPE.is_file() else None
+    fragments = json.loads(FRAGMENTS.read_bytes()) if FRAGMENTS.is_file() else None
     prior, jieba = language_prior(shape["labels"]) if shape else (None, "")
     about = (f"本机研究版 · 数学符号 229 类 · 汉字 {count} 字 · " +
              ("笔顺模板与轨迹形状模型 · " if shape else "仅笔顺模板 · ") +
              ("Jieba 词频 · " if prior else "") +
              ("CROHME 2012 训练分组" if groups else "几何分组") +
              (" · 已启用连续公式模型" if context else " · 未启用连续公式模型") +
+             (" · 已启用局部轨迹分段" if fragments else " · 缺少局部模型，沿用整笔分类") +
+             ("（含本机个人笔迹训练的权重）" if fragments and fragments.get("personal") else "") +
              "。中文连写和草写仍可能出错。数学仅给出候选，未做整式结构还原。"
              "数学训练与样例来自 Google MathWriting（CC BY-NC-SA 4.0）。"
              "中文模板由 Hanzi Writer Data 2.0.1 笔画中线重采样生成。仅供本地非商业研究。")
     payload = {"hanzi": hanzi, "shape": shape, "model": export_model(), "groups": groups, "context": context,
+               "fragments": fragments, "joinedExample": joined_demo(),
                "prior": prior, "demo": demos(), "about": about, "license": arphic+jieba,
                "mixedExamples": [s["strokes"] for s in role_examples() if s["kind"] == "demo"]}
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)

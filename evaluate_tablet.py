@@ -58,7 +58,8 @@ def evaluate(path, no_context=False):
     script = """
     const fs=require("node:fs"), vm=require("node:vm");
     for (const file of ["models/ink-data.js","web/stroke-model.js","web/ink-groups.js","web/ink-context.js",
-                        "web/han-shape.js","web/ink-sums.js","web/roles.js","web/decode.js"])
+                        "web/han-shape.js","web/ink-sums.js","web/roles.js","web/fragment-field.js",
+                        "web/fragments.js","web/decode.js"])
       vm.runInThisContext(fs.readFileSync(file, "utf8"),{filename:file});
     if(process.argv[1]==="without") vm.runInThisContext("INK_DATA.context=null;");
     const records = JSON.parse(fs.readFileSync(0, "utf8"));

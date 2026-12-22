@@ -122,6 +122,16 @@ def examples():
     return [line(words, demo=True) for words in phrases[:3]] + [line(words) for words in phrases]
 
 
+def joined_demo():
+    """One contact crosses from a Chinese character to the next English word."""
+    sample = line([("zh", "证明"), ("en", "Let"), ("math", "x∈E")])
+    i = next(g["ids"][0] for g in sample["glyphs"] if g["role"] == "en")
+    strokes = sample["strokes"]
+    first, second = strokes[i-1:i+1]
+    bridge = [[a+(b-a)*j/12 for a, b in zip(first[-1], second[0])] for j in range(1, 12)]
+    return strokes[:i-1]+[first+bridge+second]+strokes[i+1:]
+
+
 def variations(repeats=5):
     """Perturb spacing, baseline, scale, slant and point positions, preserving IDs."""
     state = 20030213

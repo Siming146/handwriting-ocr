@@ -130,15 +130,17 @@ const InkRoles=(()=>{
       let run=runs.at(-1);
       const role=kinds.includes(t.role)?t.role:"unknown";
       if(!run || run.role!==role){
-        run={role,ids:[],text:"",tokens:[]};
+        run={role,ids:[],text:"",tokens:[],parts:[]};
         runs.push(run);
       }
       if(t.space && run.text && role==="en" && !hyphen.test(run.text.slice(-1)) &&
          !hyphen.test(t.value) && !punctuation(t.value))run.text+=" ";
       run.tokens.push(t);
       run.ids.push(...t.ids);
+      if(t.parts)run.parts.push(...t.parts);
       run.text+=(t.prefix||"")+t.value+(t.suffix||"");
     }
+    for(const run of runs)run.ids=[...new Set(run.ids)];
     return runs;
   }
   // Reconcile the desktop transcription with the page's original stroke IDs.
@@ -169,9 +171,16 @@ const InkRoles=(()=>{
     const texts=new Map(aligned(glyphs,members).map(r=>[key(r),r.text]));
     return runs.map(r=>{
       const alt=texts.get(key(r));
-      if(!alt || r.tokens.some(t=>t.edited))return r;
+      if(!alt || r.tokens.some(t=>t.edited || t.partial))return r;
       return {...r,text:alt,reviewed:true};
     });
   }
-  return {classify,segments,kinds,aligned,reconcile};
+  // Recognize a prose cue despite accidental whitespace in a handwritten
+  // word. A lone "a" and unrecognized Latin-looking strings stay ambiguous.
+  function proseCue(before,text){
+    const words=text.toLowerCase().split(/\s+/);
+    const known=s=>s.length>1 && (glossary.has(s) || /^(proof|such|set|assume|number)$/.test(s));
+    return literal.test(before) || words.some(known) || known(words.join(""));
+  }
+  return {classify,segments,kinds,aligned,reconcile,proseCue};
 })();

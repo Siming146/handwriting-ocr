@@ -4,7 +4,7 @@ import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
-from evaluate_roles import expand, predict, reference_line_predictions, score, write_html
+from evaluate_roles import evaluate_inputs, expand, predict, reference_line_predictions, score, write_html
 
 
 class RoleTests(unittest.TestCase):
@@ -72,6 +72,49 @@ class RoleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             expand({"lines": [{"line": 1, "segments": [["en", 0, 2], ["math", 2, 3]]}]}, 4)
 
+    def test_arc_weighting_across_pages_and_roles(self):
+        pages = [
+            [[[0, 0, 0], [3, 0, 100], [3, 4, 101]], [[2, 2]], [[0, 0], [99, 0], [100, 0]]],
+            [[[1, 1], [1, 1], [4, 5]], [[0, 0], [0, 2]]],
+        ]
+        reference = {"pages": [
+            {"lines": [{"line": 1, "segments": [["zh", 0, 0], ["en", 1, 1], ["ignore", 2, 2]]}]},
+            {"lines": [{"line": 1, "segments": [["math", 0, 0], ["en", 1, 1]]}]},
+        ]}
+        pred = [[[["zh", [0]], ["en", [1, 2]]]], [[["math", [0]], ["unknown", [1]]]]]
+        parts = [
+            [[0, 1, 2, "zh"], [1, 0, 0, "en"], [2, 0, 1, "en"],
+             [0, 0, 1, "math"], [2, 1, 2, "zh"]],
+            [[0, 0, 1, "math"], [0, 1, 2, "math"], [1, 0, 1, "unknown"]],
+        ]
+        r = score(pages, reference, pred, parts=parts)
+        self.assertEqual(r["correct"], 3)
+        self.assertEqual(r["arc"], {
+            "total": 14, "correct": 9, "accuracy": 9/14,
+            "classes": {"zh": dict(total=7, correct=4, accuracy=4/7),
+                        "en": dict(total=2, correct=0, accuracy=0),
+                        "math": dict(total=5, correct=5, accuracy=1)},
+            "checked_strokes": 5, "checked_edges": 7,
+            "cross_role_strokes": 1, "all_cross_role_strokes": 2,
+        })
+        self.assertIsNone(r["pages"][0]["arc"]["classes"]["en"]["accuracy"])
+        self.assertEqual(r["pages"][1]["arc"]["accuracy"], 5/7)
+
+    def test_arc_requires_a_partition_even_for_ignored_and_degenerate_ink(self):
+        pages = [[[[1, 1]] * 4, [[0, 0]]]]
+        reference = {"pages": [{"lines": [{"line": 1, "segments": [["ignore", 0, 0], ["zh", 1, 1]]}]}]}
+        pred = [[[["zh", [0, 1]]]]]
+        point, full = [1, 0, 0, "zh"], [0, 0, 3, "zh"]
+        good = score(pages, reference, pred, [[full, point]])
+        self.assertIsNone(good["arc"]["accuracy"])
+        for parts in ([], [[point]], [[full]], [[full, point, point]], [[point, full, full]],
+                      [[point, [0, 0, 1, "zh"], [0, 2, 3, "math"]]],
+                      [[point, [0, 0, 2, "zh"], [0, 1, 3, "math"]]],
+                      [[point, [0, 0, 4, "zh"]]], [[point, [0, 0, 2, "zh"]]],
+                      [[point, full, [0, 1, 1, "zh"]]], [[point, full, [2, 0, 0, "zh"]]]):
+            with self.subTest(parts=parts), self.assertRaises(ValueError):
+                score(pages, reference, pred, parts)
+
     def test_local_report_excludes_pressure_and_does_not_replace_files(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "local.html"
@@ -97,6 +140,7 @@ class RoleTests(unittest.TestCase):
             path.write_bytes(script.encode())
             result = reference_line_predictions(self.ink, self.gold, path)
             self.assertEqual(result["pages"], [[[("math", [0, 1, 2, 5, 6])], [("math", [3, 4])]]])
+            self.assertEqual(result["parts"], [[[i, 0, 0, "math"] for i in [0, 1, 2, 5, 6, 3, 4]]])
             with self.assertRaises(ValueError):
                 reference_line_predictions(self.ink, {"pages": [{"lines": []}]}, path)
 
@@ -114,6 +158,46 @@ class RoleTests(unittest.TestCase):
             path.write_bytes(script.encode())
             result = predict(self.ink, path)
             self.assertEqual(result["pages"][0][0][0], ["zh", [6]])
+            self.assertEqual(result["parts"][0][0], [6, 0, 0, "zh"])
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required")
+    def test_project_uses_batch_local_indices_and_classic_falls_back(self):
+        script = """<script>
+        function inkBatches(ink,ids,mode){
+          if(mode!=="mixed") throw Error();
+          return [{ids:[2,0],oneLine:true},{ids:[1],oneLine:true}];
+        }
+        const InkEngine={read:(ink,mode,single)=>{
+          if(!single) throw Error();
+          const token={ids:ink.map((_,i)=>i),role:"math"};
+          if(mode==="mixed") token.parts=ink.flatMap((s,i)=>s.length===3 ?
+              [[i,0,1,"math"],[i,1,2,"zh"]] : [[i,0,s.length-1,"math"]]);
+          else if(mode!=="classic") throw Error();
+          return [[token]];
+        }};
+        const InkFragments={project:([token],ink)=>token.ids.map(i=>({
+          ids:[i],role:ink[i].length===3 ? "zh" : "math"
+        }))};
+        </script>"""
+        pages = [[[[0, 0], [3, 0], [3, 4]], [[0, 0], [1, 0]], [[0, 0]]]]
+        gold = {"pages": [{"lines": [
+            {"line": 1, "segments": [["zh", 0, 0], ["math", 2, 2]]},
+            {"line": 2, "segments": [["math", 1, 1]]},
+        ]}]}
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"synthetic.html"
+            path.write_bytes(script.encode())
+            for reference_lines in (False, True):
+                mixed = evaluate_inputs(pages, gold, path, reference_lines=reference_lines)
+                self.assertEqual(mixed["mode"], "mixed")
+                self.assertEqual(mixed["correct"], 3)
+                self.assertEqual(mixed["arc"]["accuracy"], 5/8)
+                self.assertEqual(mixed["arc"]["cross_role_strokes"], 1)
+                classic = evaluate_inputs(pages, gold, path, reference_lines=reference_lines, classic=True)
+                self.assertEqual(classic["mode"], "classic")
+                self.assertEqual(classic["correct"], 2)
+                self.assertEqual(classic["arc"]["accuracy"], 1/8)
+                self.assertEqual(classic["arc"]["cross_role_strokes"], 0)
 
 
 if __name__ == "__main__":

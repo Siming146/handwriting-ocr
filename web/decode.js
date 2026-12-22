@@ -489,11 +489,14 @@ const InkEngine = (() => {
     return lines.map(ids=>readRow(ids,strokes,boxes,mode,unit));
   }
   function read(strokes,mode="mixed",oneLine=false){
+    const local=mode==="mixed";
+    if(mode==="classic")mode="mixed";
     const lines=decode(strokes,mode,oneLine);
     for(const tokens of lines){
       if(mode==="mixed") {
         const roles=InkRoles.classify(tokens);
         tokens.forEach((t,i)=>{t.role=roles[i];});
+        if(local)InkFragments.route(tokens,strokes,INK_DATA.fragments);
       }else if(mode==="single" && tokens[0].role==="text")tokens[0].role="zh";
     }
     return lines;

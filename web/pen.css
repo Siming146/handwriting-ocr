@@ -61,7 +61,13 @@ h1{font-size:17px}
 .status,.bottom{flex-wrap:wrap}
 .bottom button{padding:6px 8px;font-size:13px}
 #choices{margin-top:12px;padding:10px;border:1px solid var(--line);background:#fbfcfa;border-radius:10px;font-size:13px}
-#choices input{cursor:text;width:100%;margin-bottom:8px}
+#replace{cursor:text;width:100%;margin-bottom:8px}
+#part{width:100%;max-width:100%;margin:4px 0 8px;padding:6px}
+#limits{margin:0 0 7px}
+#limits label{display:grid;grid-template-columns:auto 1fr 4ch;align-items:center;gap:7px}
+#limits input{width:100%;min-width:0;margin:0;height:30px;padding:0;accent-color:var(--teal);touch-action:none}
+#limits output{text-align:right;font-variant-numeric:tabular-nums}
+#result details button.partial{border-bottom:2px dotted var(--ink)}
 #choices .toolbar{flex-wrap:wrap}
 #alternatives:empty{display:none}
 #choices button{padding:5px 10px}

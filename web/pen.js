@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
-  const fresh = () => ({strokes:[],fixes:{},roles:{},reviews:{},history:[],source:"手写"});
+  const fresh = () => ({strokes:[],fixes:{},roles:{},ranges:{},reviews:{},history:[],source:"手写"});
   const names={zh:"中文",en:"英文",math:"数学",unknown:"待核对"};
   const palette=Object.fromEntries(InkRoles.kinds.map(role=>[
     role,getComputedStyle(document.querySelector(".legend ."+role)).getPropertyValue("--ink").trim()
@@ -15,6 +15,53 @@
   let generation=0, pending=false, checking=false, rowList=[], focused=null;
   const desktop=location.protocol==="http:"&&["127.0.0.1","localhost"].includes(location.hostname);
 
+  // Coordinates are page stroke IDs and inclusive point indices. Neighbours
+  // share a vertex, but no drawn edge. Leave the original samples untouched.
+  function setRange(page,[id,a,b],role) {
+    if(a===0 && b===page.strokes[id].length-1) {
+      page.roles[id]=role;delete page.ranges[id];
+      return;
+    }
+    const next=[[a,b,role]];
+    for(const [lo,hi,old] of page.ranges[id]||[]){
+      if(hi<=a || b<=lo)next.push([lo,hi,old]);
+      else {
+        if(lo<a)next.push([lo,a,old]);
+        if(hi>b)next.push([b,hi,old]);
+      }
+    }
+    // Never mutate entries stored in undo history.
+    page.ranges[id]=next.sort((p,q)=>p[0]-q[0]);
+  }
+  function pageToken(t,ids,page) {
+    const mapped=t.ids.map(i=>ids[i]);
+    const fixed=page.fixes[mapped.join()];
+    const base=t.parts?.length?t.parts:t.ids.map(i=>[i,0,page.strokes[ids[i]].length-1,t.role]);
+    const parts=[];
+    let edited=!!fixed;
+    for(const [i,a,b,kind] of base){
+      const id=ids[i],role=page.roles[id]||fixed?.role||kind;
+      if(page.roles[id])edited=true;
+      let at=a;
+      for(const [lo,hi,override] of page.ranges[id]||[]){
+        if(hi<=a)continue;
+        if(lo>=b)break;
+        if(at<lo)parts.push([id,at,lo,role]);
+        at=Math.min(b,hi);
+        parts.push([id,Math.max(a,lo),at,override]);
+        edited=true;
+      }
+      if(at<b || a===b)parts.push([id,at,b,role]);
+    }
+    const role=parts.every(p=>p[3]===parts[0][3])?parts[0][3]:"unknown";
+    return {...t,...fixed,ids:mapped,parts,role,edited};
+  }
+  function byStroke(map,parts) {
+    for(const p of parts) {
+      if(!map.has(p[0]))map.set(p[0],[]);
+      map.get(p[0]).push(p);
+    }
+  }
   function tell(s, warn=false) {
     $("message").textContent=s;
     $("message").classList.toggle("warn",warn);
@@ -57,22 +104,36 @@
       ctx.strokeStyle="#1f8e6b";ctx.lineWidth=1.3/k;
       ctx.setLineDash([5/k,4/k]);ctx.strokeRect(a,b,c-a,e-b);ctx.setLineDash([]);
     }
-    const focus=new Set(selected?.ids||focused);
+    const focus=new Set(focused), active=new Map();
+    if(selected)byStroke(active,selected.scope||selected.parts);
+    const colorize=$("colorInk").checked;
     const width=page.strokes.length>120?Math.max(.7,Math.min(1.6,1.45*k)):2.15;
+    function paint(s,from,to,color,thick) {
+      if(from>to)return;
+      ctx.strokeStyle=ctx.fillStyle=color;
+      ctx.lineWidth=thick/k;
+      ctx.beginPath();ctx.moveTo(s[from][0],s[from][1]);
+      for(let j=from+1;j<=to;j++)ctx.lineTo(s[j][0],s[j][1]);
+      ctx.stroke();
+      if(from===to){
+        ctx.beginPath();ctx.arc(s[from][0],s[from][1],thick/(2*k),0,Math.PI*2);ctx.fill();
+      }
+    }
     let total=0;
     for (const [i,s] of page.strokes.entries()) {
       if (total>=limit) break;
-      const n=Math.min(s.length,limit-total);
-      const color=$("colorInk").checked && colors.get(i);
-      ctx.strokeStyle=ctx.fillStyle=focus.size&&!focus.has(i)?"#becbc9":color||"#192e2c";
-      const thick=focus.has(i)?width*1.42:width;
-      ctx.lineWidth=thick/k;
-      ctx.beginPath(); ctx.moveTo(s[0][0],s[0][1]);
-      for(let j=1;j<n;j++) ctx.lineTo(s[j][0],s[j][1]);
-      ctx.stroke();
-      ctx.beginPath();ctx.arc(s[0][0],s[0][1],thick/(2*k),0,Math.PI*2);ctx.fill();
+      const last=Math.min(s.length,limit-total)-1;
+      const muted=selected || (focus.size&&!focus.has(i));
+      const parts=colors.get(i);
+      if(muted || !parts || !colorize) {
+        paint(s,0,last,muted?"#becbc9":"#192e2c",focus.has(i)?width*1.42:width);
+      }else for(const [,a,b,role] of parts)
+        paint(s,a,Math.min(b,last),palette[role],focus.has(i)?width*1.42:width);
       total+=s.length;
     }
+    // Draw the exact selection last so a later stroke cannot cover it.
+    for(const [i,parts] of active)for(const [,a,b,role] of parts)
+      paint(page.strokes[i],a,b,colorize?palette[role]:"#192e2c",width*1.55);
     $("empty").hidden=!!page.strokes.length;
   }
   function controls() {
@@ -90,16 +151,46 @@
     $("reset").hidden=!selection;
     $("replay").textContent=replaying?"停止":"回放";
   }
-  function choose(token) {
+  function describe([id,a,b]) {
+    return "第 "+(id+1)+" 笔 · "+(a===b?"单点":"第 "+(a+1)+"–"+(b+1)+" 点");
+  }
+  function updateRange(event) {
+    if(!selected)return;
+    const part=selected.parts[Number($("part").value)];
+    $("limits").hidden=!part || part[2]-part[1]<2;
+    selected.scope=null;
+    if(part) {
+      const [id,a,b,role]=part, from=$("from"), to=$("to");
+      if(!event){
+        from.min=a;from.max=Math.max(a,b-1);from.value=a;
+        to.min=Math.min(a+1,b);to.max=b;to.value=b;
+      }else if(+from.value>=+to.value){
+        if(event.target===from)to.value=+from.value+1;
+        else from.value=+to.value-1;
+      }
+      const lo=+from.value,hi=+to.value;
+      from.nextElementSibling.value=lo+1;to.nextElementSibling.value=hi+1;
+      if(selected.parts.length>1 || lo!==a || hi!==b)selected.scope=[[id,lo,hi,role]];
+    }
+    const label=selected.scope?.[0] || (selected.parts.length===1 && selected.parts[0]);
+    $("picked").textContent=names[selected.role]+" · "+(label?describe(label):selected.ids.length+" 笔");
+    $("replace").hidden=$("alternatives").hidden=!!(selected.span||selected.partial||selected.scope);
+    draw();
+  }
+  $("part").onchange=()=>updateRange();
+  $("from").oninput=$("to").oninput=updateRange;
+  function choose(token,button) {
     selected=token;focused=null;
     $("choices").hidden=!token;
     if(token) {
-      $("picked").textContent=names[token.role]+" · "+(token.ids.length>6?token.ids.length+" 笔":
-        "第 "+token.ids.map(id=>id+1).join("、")+" 笔");
-      $("replace").hidden=!!token.span;
+      const list=$("part");
+      list.replaceChildren();
+      list.hidden=token.parts.length===1;
+      if(!list.hidden)list.add(new Option("全部高亮笔迹","-1"));
+      token.parts.forEach((part,i)=>list.add(new Option(describe(part),i)));
       $("replace").value=token.value;
       $("alternatives").replaceChildren();
-      for(const alt of token.options) {
+      for(const alt of token.options||[]) {
         const b=document.createElement("button");
         b.textContent=alt;
         b.onclick=()=>fix(alt, /[\u3400-\u9fff]/.test(alt)?"zh":token.role==="en" && /^[a-z]$/i.test(alt)?"en":"math");
@@ -107,31 +198,36 @@
       }
     }
     for(const b of $("result").querySelectorAll("button[data-id]"))
-      b.classList.toggle("active",!!token&&token.ids.join()===b.dataset.id);
+      b.classList.toggle("active",!!token&&b===button);
     for(const b of $("result").querySelectorAll(".lineNumber"))b.classList.remove("focus");
-    draw();
+    if(token)updateRange();else draw();
   }
   function fix(value,role) {
-    if (!selected || !value.trim()) return;
+    if(!selected || pending || checking || down || replaying)return;
+    if(!$("replace").hidden && !value.trim())return;
     remember();
-    if(!selected.span)current().fixes[selected.ids.join()]={value:value.trim(),role};
-    for(const id of selected.ids)current().roles[id]=role;
+    if(!$("replace").hidden)current().fixes[selected.ids.join()]={value:value.trim(),role};
+    for(const part of selected.scope||selected.parts)setRange(current(),part,role);
     read();
   }
   function showRuns(item,review){
     const runs=InkRoles.segments(item.line);
     item.runs=review?InkRoles.reconcile(runs,review.glyphs,item.members):runs;
     item.group.replaceChildren();
+    for(const id of item.members)colors.delete(id);
     for(const run of item.runs){
+      const parts=run.parts?.length?run.parts:run.tokens.flatMap(t=>t.parts);
+      run.parts=parts;
       const b=document.createElement("button"),label=document.createElement("small");
       b.className=run.role;b.dataset.id=run.ids.join();
-      label.textContent=names[run.role]+" · "+run.ids.length+" 笔";
+      const partial=parts.some(([id,a,z])=>a>0||z<current().strokes[id].length-1);
+      label.textContent=names[run.role]+" · "+run.ids.length+" 笔"+(partial?"（含局部）":"");
       b.title=(run.reviewed?"本机复核":"笔迹候选")+" · 点击定位或改类别";
       b.append(label,run.text);
-      const token={ids:run.ids,value:run.text,options:[],role:run.role,span:true};
-      b.onclick=()=>choose(selected===token?null:token);
+      const token={ids:run.ids,parts,value:run.text,role:run.role,span:true};
+      b.onclick=()=>choose(selected===token?null:token,b);
       item.group.append(b);
-      for(const id of run.ids)colors.set(id,palette[run.role]);
+      byStroke(colors,parts);
     }
   }
   function attachReview(item, value){
@@ -162,15 +258,17 @@
   }
   function addLine(page,ids,line,dense){
     const row=document.createElement("div");
-    const members=line.flatMap(t=>t.ids.map(i=>ids[i])).sort((a,b)=>a-b);
+    const mapped=line.map(t=>pageToken(t,ids,page));
+    const members=[...new Set(mapped.flatMap(t=>t.ids))].sort((a,b)=>a-b);
     const group=document.createElement("div"),details=document.createElement("details");
     group.className="segments";
     const label=document.createElement("summary");
     label.textContent="逐字校正";
     details.append(label);
-    const item={row,members,key:members.join(),group,details,line:[]};
+    const item={row,members,key:members.join(),group,details,line:InkFragments.expand(mapped)};
     rowList.push(item);
-    lines.push(line);
+    // Keep the original glyph string for copy. Extra fragments are visual aliases.
+    lines.push(mapped);
     if(dense) {
       row.className="denseRow";
       const focus=document.createElement("button");
@@ -185,23 +283,12 @@
       row.append(focus);
     }
     row.append(group,details);
-    for(const t of line){
-      t.ids=t.ids.map(i=>ids[i]);
-      const key=t.ids.join();
-      if(Object.hasOwn(page.fixes,key))Object.assign(t,page.fixes[key],{edited:true});
-      // A change of mode or selection can regroup previously labelled strokes.
-      // Keep individual edits even when the new glyph straddles an old boundary.
-      const roles=t.ids.map(i=>page.roles[i]||t.role);
-      if(roles.every(r=>r===roles[0])){
-        t.role=roles[0];item.line.push(t);
-      }else{
-        t.role="unknown";
-        t.ids.forEach((id,i)=>item.line.push({ids:[id],role:roles[i],value:"…",edited:true}));
-      }
+    for(const t of item.line){
       const b=document.createElement("button");
-      b.textContent=(t.prefix||"")+t.value+(t.suffix||"");b.className=t.role;b.dataset.id=key;
-      b.title="第 "+t.ids.map(i=>i+1).join("、")+" 笔";
-      b.onclick=()=>choose(t===selected?null:t);
+      b.textContent=(t.prefix||"")+t.value+(t.suffix||"");b.className=t.role;b.dataset.id=t.ids.join();
+      b.classList.toggle("partial",!!t.partial);
+      b.title=t.parts.length===1?describe(t.parts[0]):"第 "+t.ids.map(i=>i+1).join("、")+" 笔";
+      b.onclick=()=>choose(t===selected?null:t,b);
       if(t.space)details.append(" ");
       details.append(b);
     }
@@ -268,7 +355,8 @@
   }
   function remember() {
     const p=current();
-    p.history.push({strokes:p.strokes.slice(),fixes:{...p.fixes},roles:{...p.roles},reviews:{...p.reviews},shapes:p.shapes?.slice(),view:p.view});
+    p.history.push({strokes:p.strokes.slice(),fixes:{...p.fixes},roles:{...p.roles},
+      ranges:{...p.ranges},reviews:{...p.reviews},shapes:p.shapes?.slice(),view:p.view});
     if(p.history.length>40)p.history.shift();
     dirty=true;
   }
@@ -288,8 +376,9 @@
     if(i>=0) {
       if(!down.changed)remember();
       down.changed=true;p.strokes.splice(i,1);p.fixes={};p.reviews={};colors.clear();
-      p.roles=Object.fromEntries(Object.entries(p.roles).filter(([id])=>+id!==i)
-        .map(([id,role])=>[+id>i?+id-1:+id,role]));
+      for(const name of ["roles","ranges"])
+        p[name]=Object.fromEntries(Object.entries(p[name]).filter(([id])=>+id!==i)
+          .map(([id,v])=>[+id>i?+id-1:+id,v]));
       p.shapes=p.shapes?.filter(a=>a!==i).map(a=>a>i?a-1:a);
     }
   }
@@ -330,7 +419,7 @@
   };
   for(const b of $("tools").children)b.onclick=()=>setTool(b.id);
   $("undo").onclick=()=>{const p=current();if(p.history.length){Object.assign(p,p.history.pop());dirty=true;go(index);}};
-  $("clear").onclick=()=>{remember();Object.assign(current(),{strokes:[],fixes:{},roles:{},reviews:{},shapes:[],view:null});go(index);};
+  $("clear").onclick=()=>{remember();Object.assign(current(),{strokes:[],fixes:{},roles:{},ranges:{},reviews:{},shapes:[],view:null});go(index);};
   $("reset").onclick=()=>{selection=null;setTool("pen");read();};
   $("mode").onchange=()=>{stop();read();};
   $("prev").onclick=()=>go(index-1);
@@ -358,14 +447,15 @@
     a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);
   }
   $("export").onclick=()=>{
-    const rows=rowList.map((item,i)=>({line:i+1,segments:item.runs.map(({role,ids,text,reviewed})=>
-      ({role,ids,text,reviewed:!!reviewed}))}));
+    const rows=rowList.map((item,i)=>({line:i+1,segments:item.runs.map(({role,ids,parts,text,reviewed})=>
+      ({role,ids,parts,text,reviewed:!!reviewed}))}));
     const doc={format:"modu-segments-1",page:index+1,selection,mode:$("mode").value,lines:rows};
     download("modu-segments-"+Date.now()+".json",JSON.stringify(doc,null,2));
-    tell("已导出当前"+(selection?"选区":"页")+"的分段，笔画编号从 0 开始。");
+    tell("已导出当前"+(selection?"选区":"页")+"的分段。笔画和点均从 0 编号，范围包含首末点。");
   };
   $("save").onclick=()=>{
-    const notes=pages.map(({strokes,fixes,roles,reviews,shapes,view,source})=>({strokes,fixes,roles,reviews,shapes,view,source}));
+    const notes=pages.map(({strokes,fixes,roles,ranges,reviews,shapes,view,source})=>
+      ({strokes,fixes,roles,ranges,reviews,shapes,view,source}));
     download("modu-"+Date.now()+".json",JSON.stringify({format:"modu-1",pages:notes}));
     dirty=false;tell("请在下载目录确认已保存的笔迹文件。");
   };
@@ -419,6 +509,20 @@
         }
         for(const [key,role] of Object.entries(p.roles||{}))
           if(/^\d+$/.test(key)&&+key<p.strokes.length&&InkRoles.kinds.includes(role))out.roles[key]=role;
+        for(const [key,ranges] of Object.entries(p.ranges||{})) {
+          if(!/^(0|[1-9]\d*)$/.test(key)||+key>=p.strokes.length||!Array.isArray(ranges))
+            throw Error("局部分类引用了无效笔画。");
+          let previous=0;
+          for(const part of ranges) {
+            if(!Array.isArray(part)||part.length!==3)throw Error("局部分类格式有误。");
+            const [a,b,role]=part;
+            if(!Number.isInteger(a)||!Number.isInteger(b)||a<previous||a>=b||
+               b>=p.strokes[key].length||!InkRoles.kinds.includes(role))
+              throw Error("局部分类范围重叠、越界或类别无效。");
+            previous=b;
+          }
+          out.ranges[key]=ranges;
+        }
         for(const [key,v] of Object.entries(p.fixes||{})) {
           if(/^\d+(,\d+)*$/.test(key)&&typeof v?.value==="string"&&[...InkRoles.kinds,"text"].includes(v.role))
             out.fixes[key]={value:v.value.slice(0,60),role:v.role==="text"?(/[\u3400-\u9fff]/.test(v.value)?"zh":"en"):v.role};
@@ -449,10 +553,19 @@
   function example(strokes,source){
     if(index!==pages.length-1 || current().strokes.length || current().history.length)pages.push(fresh());
     Object.assign(pages.at(-1),{strokes:strokes.map(s=>s.map(p=>p.slice())),source,view:null});
-    $("mode").value="mixed";
+    $("mode").value=INK_DATA.fragments?"mixed":"classic";
     go(pages.length-1);
   }
   $("mixDemo").onclick=()=>example(INK_DATA.mixedExamples[mixDemo++%INK_DATA.mixedExamples.length],"合成混写");
+  $("joinDemo").onclick=()=>{
+    example(INK_DATA.joinedExample,"模拟连笔");
+    tell("示例原文为“证明 Let x∈E”。“明”和 L 共用一笔。点彩色片段查看分界，转写仍可能有错。");
+  };
+  if(!INK_DATA.fragments){
+    $("mode").value="classic";
+    $("mode").querySelector('[value="mixed"]').disabled=true;
+    $("joinDemo").hidden=true;
+  }
   $("demo").onclick=()=>{
     example(INK_DATA.demo[demo++%INK_DATA.demo.length],"真实公式");
     $("replay").click();
