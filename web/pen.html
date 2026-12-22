@@ -39,37 +39,40 @@
     <canvas aria-label="直接在此书写，可用触控笔、手指或鼠标"></canvas>
     <div id="empty">
      <b>在这里写笔记</b>
-     <span>提笔稍停，自动识别</span>
-     <small>可试写 x ∈ E 或 1 + 2 = 3</small>
+     <span>提笔稍停，自动区分中文、英文和数学公式</span>
+     <small>试写「证明 Let x ∈ E」或点下方的混写示例</small>
     </div>
    </div>
    <div class="toolbar status">
     <span id="detail">0 笔 · 0 点</span><span class="fill"></span>
     <button id="replay" disabled>回放</button>
-    <button id="demo" class="outline">试用真实笔迹</button>
+    <button id="demo" class="outline">公式示例</button>
+    <button id="mixDemo" class="main">混写示例</button>
    </div>
   </section>
   <section class="inspector">
    <div class="toolbar">
-    <h1>识别结果</h1><span class="fill"></span>
+    <h1>行内分段</h1><span class="fill"></span>
     <select id="mode" aria-label="识别方式"><option value="mixed">混写</option><option value="math">数学</option><option value="single">单个字形</option></select>
    </div>
-   <div class="legend"><i></i>数学 <i></i>文字 <i></i>待核对</div>
+   <div class="legend"><i class="zh"></i>中文 <i class="en"></i>英文 <i class="math"></i>数学 <i class="unknown"></i>待核对
+    <span class="fill"></span><label class="stylus"><input type="checkbox" id="colorInk" checked>分色</label>
+   </div>
    <div id="result" aria-live="polite"></div>
    <div id="choices" hidden>
     <div class="toolbar"><b id="picked"></b><span class="fill"></span><button id="unpick" aria-label="关闭候选">×</button></div>
     <div id="alternatives"></div>
-    <div class="toolbar"><input id="replace" type="text" aria-label="修改所选片段" maxlength="60" placeholder="修正内容">
-    <button id="asMath" class="outline">数学</button><button id="asText" class="outline">文字</button></div>
+    <input id="replace" type="text" aria-label="修改所选字形" maxlength="60" placeholder="修正内容">
+    <div class="toolbar">标为<button id="asZh" class="outline">中文</button><button id="asEn" class="outline">英文</button><button id="asMath" class="outline">数学</button></div>
    </div>
    <div id="message" role="status"></div>
-   <div class="toolbar bottom"><button id="reset" hidden>查看整页</button><span class="fill"></span><button id="review" class="outline" hidden>本机逐行复核</button><button id="copy" class="outline" disabled>复制结果</button></div>
-   <small id="reviewInfo" hidden>复核会把笔画坐标交给这台电脑上的文字和公式模型。混写候选用 $…$ 标出公式，原笔迹保留。</small>
+   <div class="toolbar bottom"><button id="reset" hidden>查看整页</button><span class="fill"></span><button id="review" class="outline" hidden>本机逐行复核</button><button id="export" class="outline" disabled>导出分段</button><button id="copy" class="outline" disabled>复制结果</button></div>
+   <small id="reviewInfo" hidden>本机复核使用这台电脑上的模型。编辑转写框只影响复制内容，点彩色片段可改类别。</small>
   </section>
  </div>
  <div class="help">
   <p>可导入华为笔记导出的 <strong>.hinote</strong> 或本站的笔迹 JSON。仅显示手写层。多行混在一起时，用“框选”圈出一行或一个符号。</p>
-  <p>识别结果是候选，点击字形可以校正。原笔迹保留在当前页面，离开前请点“保存笔迹”。</p>
+  <p>点片段高亮原笔迹并修改分类。展开“逐字校正”可细调边界。导出分段包含当前页或选区的笔画编号，离开前请另存笔迹。</p>
   <div class="links"><a href="/tablet" download="modu-ink.html">下载平板离线版</a><a href="/image">图片识别</a><a href="/text">整页文字</a></div>
   <details><summary>数据与版本</summary><p id="about"></p><pre id="license"></pre></details>
  </div>
@@ -81,6 +84,7 @@
 <script src="/ink-context.js"></script>
 <script src="/han-shape.js"></script>
 <script src="/ink-sums.js"></script>
+<script src="/roles.js"></script>
 <script src="/decode.js"></script>
 <script src="/ink-lines.js"></script>
 <script src="/pen.js"></script>

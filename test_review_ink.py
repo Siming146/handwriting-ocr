@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from mixed_ocr import Glyph
 from ocr import InputError
-from review_ink import mixed_candidate, review
+from review_ink import _aligned, mixed_candidate, review
 
 
 def sample(text):
@@ -15,6 +15,42 @@ def sample(text):
 
 
 class MixedInkTests(unittest.TestCase):
+    def test_word_spacing_role_and_delayed_strokes(self):
+        text = "设 Let a be a real number, if x=1 then 成立"
+        strokes, chars = sample(text)
+        strokes.append(strokes[3])
+        with patch("review_ink._formula", return_value="x=1") as decode:
+            mixed, glyphs = _aligned(strokes, text, chars, 0, 2)
+        self.assertEqual(mixed, text.replace("x=1", "$x=1$"))
+        self.assertEqual([g["value"] for g in glyphs],
+                         ["设", "Let", "a", "be", "a", "real", "number", ",", "if", "x=1", "then", "成", "立"])
+        self.assertEqual([g["value"] for g in glyphs if g.get("role") == "math"], ["x=1"])
+        self.assertEqual("".join((" " if g["space"] else "") + g["value"] for g in glyphs), text)
+        self.assertEqual(glyphs[1]["ids"], [1, 2, 3, len(strokes)-1])
+        self.assertEqual(sorted(i for g in glyphs for i in g["ids"]), list(range(len(strokes))))
+        decode.assert_called_once_with([strokes[i] for i in glyphs[9]["ids"]])
+
+    def test_unconfirmed_math_keeps_glyphs_without_role(self):
+        text = "若 x∈E 则成立"
+        strokes, chars = sample(text)
+        with patch("review_ink._formula", return_value=r"\int E"):
+            _, glyphs = _aligned(strokes, text, chars, 0, 2)
+        self.assertFalse(any("role" in g for g in glyphs))
+        self.assertEqual("".join(g["value"] for g in glyphs), "".join(text.split()))
+        self.assertEqual(_aligned(strokes, text, [], 0, 2), ("", []))
+
+    def test_review_returns_words_without_formula_for_an_english_sentence(self):
+        text = "Let a be a real number."
+        strokes, chars = sample(text)
+        with patch("review_ink._render", return_value=(b"", 0, 2)), \
+                patch("review_ink.read_image"), \
+                patch("review_ink.read_positions", return_value=(text, chars)), \
+                patch("review_ink._formula") as decode:
+            out = review(json.dumps(strokes))
+        decode.assert_not_called()
+        self.assertEqual(out["text"], text)
+        self.assertEqual([g["value"] for g in out["glyphs"]], ["Let", "a", "be", "a", "real", "number", "."])
+
     def test_multiple_equations_and_original_spacing(self):
         plain = "任取 x∈X，若 y=2，则成立"
         strokes, chars = sample(plain)
@@ -46,7 +82,7 @@ class MixedInkTests(unittest.TestCase):
             decode.assert_not_called()
 
     def test_reject_changed_variable_or_lost_relation(self):
-        for text, bad in [("设{an}有界", r"\{b_n\}"), ("此时x=1", "x1")]:
+        for text, bad in [("设{an}有界", r"\{b_n\}"), ("此时x=1", "x1"), ("若x=1", "y=1")]:
             strokes, chars = sample(text)
             with patch("review_ink._formula", return_value=bad):
                 self.assertEqual(mixed_candidate(strokes, text, chars, 0, 2), "")

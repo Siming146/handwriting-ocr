@@ -23,7 +23,7 @@ DATA = ROOT / "models" / "ink-data.js"
 TEMPLATES = ROOT / "models" / "hanzi-v1.json"
 SHAPE = ROOT / "models" / "hanzi-shape-v1.json"
 SCRIPTS = ["ink-data.js", "read-note.js", "ink-groups.js", "stroke-model.js", "ink-context.js",
-           "han-shape.js", "ink-sums.js", "decode.js", "ink-lines.js", "pen.js"]
+           "han-shape.js", "ink-sums.js", "roles.js", "decode.js", "ink-lines.js", "pen.js"]
 
 
 def language_prior(labels):
@@ -110,6 +110,7 @@ def demos():
 
 
 def assemble():
+    from role_samples import examples as role_examples
     from trajectory import export_model
     from ink_groups import export_groups
     from train_ink_context import export_context
@@ -128,7 +129,8 @@ def assemble():
              "数学训练与样例来自 Google MathWriting（CC BY-NC-SA 4.0）。"
              "中文模板由 Hanzi Writer Data 2.0.1 笔画中线重采样生成。仅供本地非商业研究。")
     payload = {"hanzi": hanzi, "shape": shape, "model": export_model(), "groups": groups, "context": context,
-               "prior": prior, "demo": demos(), "about": about, "license": arphic+jieba}
+               "prior": prior, "demo": demos(), "about": about, "license": arphic+jieba,
+               "mixedExamples": [s["strokes"] for s in role_examples() if s["kind"] == "demo"]}
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     DATA.write_text("const INK_DATA=" + data.replace("<", r"\u003c") + ";\n", encoding="utf-8")
     page = (WEB / "pen.html").read_text(encoding="utf-8")

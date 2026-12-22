@@ -222,7 +222,25 @@ const InkEngine = (() => {
   }
   function split(ids,strokes,boxes,mode,unit) {
     const out=[], reserved=new Set();
-    const blocks=clusters(ids,boxes,unit);
+    // Three tiny strokes can form a single logic symbol. Keep them together
+    // before punctuation and vertical clustering consume one or two dots.
+    for(let i=0;i+2<ids.length;i++) {
+      const dots=ids.slice(i,i+3);
+      if(dots.some(id=>boxes[id].size>.29*unit))continue;
+      const [a,b,c]=dots.map(id=>boxes[id]).sort((p,q)=>p.x-q.x);
+      const width=c.x-a.x, rise=(a.y+c.y)*.5-b.y;
+      if(width<.33*unit || width>1.5*unit || Math.abs(rise)<.48*width ||
+         Math.abs(rise)>1.75*width || Math.abs(b.x-(a.x+c.x)*.5)>.25*width ||
+         Math.abs(a.y-c.y)>.24*width)continue;
+      const token=classify(dots,strokes,boxes,unit,"math");
+      token.value=rise>0?"∴":"∵";
+      token.options=[token.value, ...token.options];
+      token.role="math";token.mathSpan=true;
+      out.push(token);
+      for(const id of dots)reserved.add(id);
+      i+=2;
+    }
+    const blocks=clusters(ids.filter(id=>!reserved.has(id)),boxes,unit);
     const spans=mode==="mixed"?chineseSpans(blocks,strokes,boxes,unit):new Map();
     for(let j=0;j<blocks.length;j++){
       const indices=blocks[j];
@@ -271,6 +289,21 @@ const InkEngine = (() => {
     if(rest.length){
       for(const group of groupInk(rest.map(i=>strokes[i]))) {
         const idx=group.map(i=>rest[i]);
+        // The math grouper sometimes joins adjacent letters into one symbol.
+        // Require a real gap and two plausible full-height letters to separate them.
+        if(mode==="mixed" && idx.length>=2 && ids.length>idx.length && !idx.every(i=>horizontal(boxes[i]))){
+          const parts=clusters(idx,boxes,unit);
+          if(parts.length===2){
+            const ink=parts.map(g=>g.map(i=>strokes[i]));
+            const [a,b]=ink.map(box);
+            if(b.l-a.r>.09*unit && Math.min(a.h,b.h)>.48*unit &&
+                Math.abs(a.b-b.b)<.32*unit && Math.max(a.w,b.w)<1.3*unit &&
+                ink.every(ss=>rank(ss).some(([v,s])=>/^[a-z]$/i.test(v)&&s>.22))){
+              for(const ids of parts)out.push(classify(ids,strokes,boxes,unit,mode));
+              continue;
+            }
+          }
+        }
         const han=mode==="mixed" && idx.length>=2?hanzi(idx.map(i=>strokes[i])):null;
         out.push(classify(idx,strokes,boxes,unit,mode,han));
       }
@@ -311,7 +344,7 @@ const InkEngine = (() => {
     for(const [word,name,score] of matched){
       if(matched.length<2&&score>0)continue;
       word.forEach((t,i)=>{
-        t.value=i===0 && t===tokens[0] && t.value!==name[0]?name[0].toUpperCase():name[i];
+        t.value=i===0 && t.value===name[0].toUpperCase()?t.value:name[i];
         t.role="text";t.word=true;
       });
     }
@@ -327,7 +360,7 @@ const InkEngine = (() => {
       if(!math)return;
       const ids=part.flatMap(t=>t.ids).sort((a,b)=>a-b), ink=ids.map(i=>strokes[i]);
       for(const t of part){
-        if(t.bars||t.cross||t.value==="·")continue;
+        if(t.bars||t.cross||t.value==="·"||t.mathSpan)continue;
         const candidates=predictContext(ink,t.ids.map(i=>ids.indexOf(i)));
         if(!candidates?.length)continue;
         const best=glyph(candidates[0][0]), prob=candidates[0][1];
@@ -348,7 +381,24 @@ const InkEngine = (() => {
   }
   function context(tokens,mode,unit,strokes) {
     tokens.forEach((t,j)=>{t.space=j>0&&t.box.l-tokens[j-1].box.r>.41*unit;});
-    if(mode==="mixed")prose(tokens);
+    if(mode==="mixed"){
+      for(const [i,t] of tokens.entries()){
+        const [latin,score]=t.raw[0];
+        const before=tokens.slice(Math.max(0,i-6),i).map(p=>p.value).join("");
+        if((t.value==="×"||t.value==="χ") && t.options.includes("×") &&
+           /(?:字母|大写|小写|letter|let|设|若|令|变量)$/i.test(before)){
+          t.value="x";t.options=[...new Set(["x",...t.options])];
+        }
+        if(isHan(t.value) && ascii(latin) && score>.60 &&
+           (t.space||tokens[i+1]?.space||operator(tokens[i-1]?.value))){
+          t.value=latin;t.role="unknown";
+        }
+      }
+      prose(tokens);
+      // Protect likely prose from the formula recognizer before refining symbols.
+      const route=InkRoles.classify(tokens);
+      tokens.forEach((t,i)=>{if(route[i]==="en")t.word=true;});
+    }
     // A pair of crossing pen strokes is also a common Chinese numeral.
     for(let i=0;i<tokens.length;i++){
       const t=tokens[i],p=tokens[i-1],q=tokens[i+1];
@@ -374,8 +424,10 @@ const InkEngine = (() => {
       if(t.bars&&mode!=="math" && (isHan(a)||isHan(b)) && (!a||isHan(a))&&(!b||isHan(b))){
         t.value=({"−":"一","=":"二","≡":"三"})[t.value];t.role="text";
       }
-      if(p&&q && ascii(a)&&ascii(b) && t.raw.some(([s])=>s==="∈") && ["ε","∈","⊂"].includes(t.value))
+      if(p&&q && (ascii(a)||a==="×"||a==="χ") && ascii(b) && t.raw.some(([s])=>s==="∈") && ["ε","∈","⊂"].includes(t.value)){
         t.value="∈";
+        if((a==="×"||a==="χ") && p.options.includes("×"))p.value="x";
+      }
       if(tokens.length>1 && ["×","X"].includes(t.value) && t.options.includes("×") &&
          (!p || operator(a)||operator(b)||a==="d"||a==="(") && !numeric(a))t.value="x";
       if(integral && a==="∫" && t.value==="∨" && t.options.includes("v"))t.value="v";
@@ -384,20 +436,6 @@ const InkEngine = (() => {
       if(mode==="math" || integral && !isHan(t.value) && (t.value==="·" || a==="d" || t.value==="d"))t.role="math";
       else if(isHan(t.value))t.role="text";
       else if(operator(t.value)&&tokens.length>1)t.role="math";
-    }
-    if(mode==="math")return tokens;
-    for(let j=0;j<tokens.length;j++){
-      const t=tokens[j], p=tokens[j-1], q=tokens[j+1];
-      if(t.role!=="unknown")continue;
-      const left=tokens.slice(Math.max(0,j-7),j).map(k=>k.value).join("");
-      const right=tokens.slice(j+1,j+6).map(k=>k.value).join("");
-      if(/(字母|大写|小写|字符)$/i.test(left)||t.space&&/(letter|type|spell)$/i.test(left))t.role="text";
-      else if(/(设|若|令|变量|函数|集合|任意)$/i.test(left) || /^(为|可测|可积|趋于|有界|收敛|连续|满足)/i.test(right)
-              ||t.space&&/let$/i.test(left)||q?.space&&/^be/i.test(right)) t.role="math";
-      else if(operator(p?.value)||operator(q?.value)||numeric(t.value)&&tokens.length>1)t.role="math";
-      else if(ascii(t.value) && ((p && ascii(p.value)&&!t.space) || (q&&ascii(q.value)&&!q.space)))t.role="text";
-      else if(t.value.toLowerCase()==="a"&&t.space&&q?.space&&ascii(q.value))t.role="text";
-      else if(t.score>.38 && /[α-ωΑ-Ωℝℕℤ]/u.test(t.value) && tokens.length>1)t.role="math";
     }
     return tokens;
   }
@@ -431,7 +469,7 @@ const InkEngine = (() => {
       return [t,...limits.get(t)];
     });
   }
-  function read(strokes,mode="mixed",oneLine=false){
+  function decode(strokes,mode,oneLine){
     if(!strokes.length)return [];
     const boxes=strokes.map(s=>box([s])), unit=quantile(boxes.map(b=>b.size),.7);
     if(mode==="single"){
@@ -449,6 +487,16 @@ const InkEngine = (() => {
     }
     const lines=rows(rowBoxes);
     return lines.map(ids=>readRow(ids,strokes,boxes,mode,unit));
+  }
+  function read(strokes,mode="mixed",oneLine=false){
+    const lines=decode(strokes,mode,oneLine);
+    for(const tokens of lines){
+      if(mode==="mixed") {
+        const roles=InkRoles.classify(tokens);
+        tokens.forEach((t,i)=>{t.role=roles[i];});
+      }else if(mode==="single" && tokens[0].role==="text")tokens[0].role="zh";
+    }
+    return lines;
   }
   return {read};
 })();
