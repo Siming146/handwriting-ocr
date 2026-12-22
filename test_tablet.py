@@ -36,6 +36,37 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(re.findall(r'<script src="/([^"]+)"></script>', source), SCRIPTS)
         self.assertNotIn("toBlob", (WEB/"pen.js").read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(TABLET.exists() and shutil.which("node"), "build tablet and install Node")
+    def test_shape_and_limit_integration(self):
+        code = r"""
+        const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+        for(const src of fs.readFileSync('outputs/modu-ink.html','utf8').split('<script>').slice(1,-1))
+          vm.runInThisContext(src.split('</script>')[0]);
+        const ink=[[[0,0],[100,0]], [[0,5],[56,55],[4,100],[100,98]],
+          [[12,125],[24,155],[23,137]], [[35,134],[56,134]], [[36,144],[55,144]],
+          [[79,121],[80,159]], [[20,-21],[32,-51],[45,-20],[71,-49]]];
+        const tokens=InkEngine.read(ink,'mixed').flat();
+        assert.equal(tokens[0].value,'∑');
+        assert.deepEqual(tokens[0].ids,[0,1]);
+        assert.equal(tokens.filter(t=>t.prefix==='_{' ).length,1);
+        assert.equal(tokens.filter(t=>t.prefix==='^{' ).length,1);
+        assert.deepEqual(tokens.flatMap(t=>t.ids).sort((a,b)=>a-b),ink.map((_,i)=>i));
+        if(INK_DATA.shape){
+          const [labels,packed]=INK_DATA.hanzi[6];
+          const raw=Buffer.from(packed,'base64');
+          const glyph=Array.from({length:6},(_,s)=>Array.from({length:5},(_,i)=>
+            [raw[10*s+2*i],raw[10*s+2*i+1]]));
+          const cut=[glyph[0].slice(0,3),glyph[0].slice(2),...glyph.slice(1)];
+          assert.equal(HanShape.rank(glyph)[0][0],HanShape.rank(cut.reverse())[0][0]);
+          assert.ok(InkEngine.read(cut,"single")[0][0].options.includes(labels[0]));
+          const model=INK_DATA.shape;
+          INK_DATA.shape=null;
+          assert.equal(InkEngine.read(glyph,"single")[0][0].value,labels[0]);
+          INK_DATA.shape=model;
+        }
+        """
+        subprocess.run(["node", "-e", code], cwd=ROOT, check=True)
+
     @unittest.skipUnless(TABLET.exists() and DATA.exists() and shutil.which("node"), "build tablet and install Node")
     def test_offline_decoder(self):
         bundle = TABLET.read_text(encoding="utf-8")

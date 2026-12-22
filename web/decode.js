@@ -136,9 +136,94 @@ const InkEngine = (() => {
     if(/^[a-z]$/i.test(value))choices.push(value.toLowerCase(),value.toUpperCase());
     return {ids,value,role,options:[...new Set([value,...choices])],score,box:b,raw,bars,cross};
   }
+  function shapeChoice(indices,strokes,boxes,unit,mode,candidates,paired=false) {
+    const ink=indices.map(i=>strokes[i]);
+    const ordered=hanzi(ink);
+    const token=classify(indices,strokes,boxes,unit,mode,ordered);
+    if(!candidates.length)return token;
+    const [best,similarity]=candidates[0];
+    const single=mode==="single";
+    const exact=ordered.length && ordered[0][1]<(single ? .072 : .10);
+    if(!exact && (!single || (indices.length>=3 && similarity>=.56)) &&
+        (paired || token.role!=="text" || similarity>=.56 || ordered[0][1]>.105)){
+      token.value=best;token.role="text";
+    }
+    token.options=[...new Set([token.value,...candidates.map(c=>c[0]),...token.options])];
+    return token;
+  }
+
+  // Compare entire characters before choosing a radical or handing strokes to
+  // the math grouper. Adjacent Chinese ink provides support for weaker shapes.
+  function chineseSpans(blocks,strokes,boxes,unit) {
+    const spans=new Map();
+    if(!INK_DATA.shape)return spans;
+    const protectedBlocks=new Set();
+    for(const [j,block] of blocks.entries()){
+      if(block.length<2 || block.length>3)continue;
+      const [symbol,confidence]=rank(block.map(i=>strokes[i]))[0];
+      if(confidence>.50 && operator(symbol))protectedBlocks.add(j);
+    }
+    const pool=[];
+    for(let i=0;i<blocks.length;i++){
+      const group=[];
+      let gap=0,right=-Infinity;
+      for(let j=i;j<blocks.length && j<=i+2;j++){
+        if(protectedBlocks.has(j))break;
+        const p=box(blocks[j].map(id=>strokes[id]));
+        if(group.length)gap=Math.max(gap,p.l-right);
+        right=p.r;
+        group.push(...blocks[j]);
+        if(group.length>25)break;
+        if(group.length<2 || j>i && group.length<4 || j>i+1 && group.length<6)continue;
+        const ids=group.slice().sort((a,b)=>a-b),area=box(ids.map(id=>strokes[id]));
+        const {h,w}=area;
+        if(h<.72*unit || h>2.6*unit || w<.55*h || w>1.37*h || gap>.245*h)continue;
+        // Don't swallow an adjacent equality (including a crossed equality).
+        if(j>i && blocks[j].length<=3 && blocks[j].filter(id=>horizontal(boxes[id])).length>=2)continue;
+        const ink=ids.map(id=>strokes[id]);
+        const guesses=HanShape.rank(ink);
+        if(!guesses.length)continue;
+        if(ids.length===2){
+          const ref=hanzi(ink)[0];
+          if(!ref || ref[1]>.18 || !guesses.some(([c])=>c===ref[0]))continue;
+          guesses.find(([c])=>c===ref[0])[1]+=.055;
+          guesses.sort((a,b)=>b[1]-a[1]);
+        }
+        const score=guesses[0][1], margin=score-guesses[1][1];
+        const strength=score+.25*Math.min(.12,margin)-.14*Math.abs(Math.log(w/h))+
+                       (j>i ? .035 : 0);
+        pool.push({i,j,ids,area,guesses,strength});
+      }
+    }
+    HanShape.rerank(pool);
+    const anchors=pool.filter(p=>p.ids.length>=4 && p.strength>=(p.paired ? .50 : .535));
+    if(!anchors.length)return spans;
+    const supported=p=>anchors.some(q=>{
+      if(p.i<=q.j && p.j>=q.i)return false;
+      const s=Math.max(p.area.h,q.area.h);
+      return Math.abs(p.area.y-q.area.y)<.42*s && Math.abs(p.area.x-q.area.x)<2.6*s &&
+        Math.min(p.area.h,q.area.h)>.60*s;
+    });
+    const used=new Set();
+    for(const p of pool.sort((a,b)=>b.strength-a.strength)){
+      if(p.ids.some(id=>used.has(id)))continue;
+      if(p.ids.length<4){
+        if(p.strength<.50 || (!p.paired && (p.ids.length<3 || p.strength<.55)))continue;
+        // Parallel bars of a norm and high-confidence relation signs are
+        // especially easy to swallow when nearby words support a Chinese guess.
+        const pieces=p.ids.map(i=>boxes[i]);
+        if(pieces.filter(b=>b.w<.36*b.h && b.h>.60*p.area.h).length>=2 && !p.paired)continue;
+      }
+      if(p.strength<.455 || !supported(p) && (p.ids.length<5 || p.strength<.60))continue;
+      spans.set(p.i,p);
+      for(const id of p.ids)used.add(id);
+    }
+    return spans;
+  }
   function split(ids,strokes,boxes,mode,unit) {
     const out=[], reserved=new Set();
     const blocks=clusters(ids,boxes,unit);
+    const spans=mode==="mixed"?chineseSpans(blocks,strokes,boxes,unit):new Map();
     for(let j=0;j<blocks.length;j++){
       const indices=blocks[j];
       const ink=indices.map(i=>strokes[i]), b=box(ink);
@@ -147,9 +232,14 @@ const InkEngine = (() => {
       let token=null;
       // A horizontal gap can split a left or right radical from its character.
       // Only join neighbouring clusters with a strong whole-character match.
-      if(mode==="mixed"&&indices.length>=2){
+      if(spans.has(j)){
+        const span=spans.get(j);
+        token=shapeChoice(span.ids,strokes,boxes,unit,mode,span.guesses,span.paired);
+        j=span.j;
+      }else if(mode==="mixed"&&indices.length>=2){
         let best=.092,extra=0;
         for(let n=1;n<=2 && j+n<blocks.length;n++){
+          if(spans.has(j+n))break;
           const joined=blocks.slice(j,j+n+1).flat().sort((a,b)=>a-b);
           const all=joined.map(i=>strokes[i]), region=box(all);
           if(joined.length>24 || region.w>1.38*region.h)break;
@@ -311,15 +401,54 @@ const InkEngine = (() => {
     }
     return tokens;
   }
+  function readRow(ids,strokes,boxes,mode,unit) {
+    const sums=findSums(strokes,ids);
+    if(!sums.length)return context(split(ids,strokes,boxes,mode,unit),mode,unit,strokes);
+    const claimed=new Set(sums.flatMap(s=>s.symbol.concat(s.lower,s.upper)));
+    const body=split(ids.filter(i=>!claimed.has(i)),strokes,boxes,mode,unit);
+    const limits=new Map();
+    for(const {symbol,lower,upper} of sums) {
+      const token=classify(symbol,strokes,boxes,unit,"math");
+      token.value="∑";token.role="math";
+      token.options=[...new Set(["∑","Σ",...token.options])];
+      const suffix=[];
+      for(const [part,marker] of [[lower,"_"],[upper,"^"]]){
+        if(!part.length)continue;
+        const size=quantile(part.map(i=>boxes[i].size),.7);
+        const expr=context(split(part,strokes,boxes,"math",size),"math",size,strokes);
+        if(!expr.length)continue;
+        expr[0].prefix=marker+"{";
+        expr.at(-1).suffix="}";
+        suffix.push(...expr);
+      }
+      limits.set(token,suffix);
+      body.push(token);
+    }
+    context(body.sort((a,b)=>a.box.x-b.box.x),mode,unit,strokes);
+    return body.flatMap(t=>{
+      if(!limits.has(t))return [t];
+      t.value="∑";t.role="math";
+      return [t,...limits.get(t)];
+    });
+  }
   function read(strokes,mode="mixed",oneLine=false){
     if(!strokes.length)return [];
     const boxes=strokes.map(s=>box([s])), unit=quantile(boxes.map(b=>b.size),.7);
     if(mode==="single"){
       const idx=boxes.map((_,i)=>i);
-      return [[classify(idx,strokes,boxes,unit,mode,hanzi(strokes))]];
+      return [[shapeChoice(idx,strokes,boxes,unit,mode,INK_DATA.shape?HanShape.rank(strokes):[])]];
     }
-    const lines=oneLine?[boxes.map((_,i)=>i)]:rows(boxes);
-    return lines.map(ids=>context(split(ids,strokes,boxes,mode,unit),mode,unit,strokes));
+    const all=boxes.map((_,i)=>i);
+    if(oneLine)return [readRow(all,strokes,boxes,mode,unit)];
+    // Treat limits as part of the operator during line detection, retaining
+    // the original coordinates for actual recognition of each small glyph.
+    const rowBoxes=boxes.slice();
+    for(const {symbol,upper,lower} of findSums(strokes,all)) {
+      const op=box(symbol.map(i=>strokes[i]));
+      for(const i of [...symbol,...upper,...lower])rowBoxes[i]=op;
+    }
+    const lines=rows(rowBoxes);
+    return lines.map(ids=>readRow(ids,strokes,boxes,mode,unit));
   }
   return {read};
 })();

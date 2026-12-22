@@ -160,7 +160,7 @@
       const key=t.ids.join();
       if(Object.hasOwn(page.fixes,key))Object.assign(t,page.fixes[key]);
       const b=document.createElement("button");
-      b.textContent=t.value;b.className=t.role;b.dataset.id=key;
+      b.textContent=(t.prefix||"")+t.value+(t.suffix||"");b.className=t.role;b.dataset.id=key;
       b.title="第 "+t.ids.map(i=>i+1).join("、")+" 笔";
       b.onclick=()=>choose(t===selected?null:t);
       if(t.space)row.append(" ");
@@ -342,7 +342,8 @@
   $("copy").onclick=async()=>{
     const value=lines.map((line,j)=>rowList[j].field?.value??line.map((t,i)=>{
       const han=/[\u3400-\u9fff]/;
-      return (t.space&&!han.test(t.value)&&!han.test(line[i-1]?.value)?" ":"")+t.value;
+        return (t.space&&!t.prefix&&!han.test(t.value)&&!han.test(line[i-1]?.value)?" ":"")+
+               (t.prefix||"")+t.value+(t.suffix||"");
     }).join("")).join("\n");
     try {await navigator.clipboard.writeText(value);tell("已复制为纯文字。");}
     catch {prompt("请复制识别文字",value);}

@@ -1,7 +1,9 @@
 """Assemble a private, self-contained handwriting reader for local tablet use."""
 import base64
+from collections import Counter
 import hashlib
 import json
+import math
 import re
 import tarfile
 from io import BytesIO
@@ -19,8 +21,35 @@ HANZI_SHA = "72baf3d82b114e60d6e40ea05f24d2262a05cd39d544e2f322ba2fceb7beff15"
 TABLET = ROOT / "outputs" / "modu-ink.html"
 DATA = ROOT / "models" / "ink-data.js"
 TEMPLATES = ROOT / "models" / "hanzi-v1.json"
+SHAPE = ROOT / "models" / "hanzi-shape-v1.json"
 SCRIPTS = ["ink-data.js", "read-note.js", "ink-groups.js", "stroke-model.js", "ink-context.js",
-           "decode.js", "ink-lines.js", "pen.js"]
+           "han-shape.js", "ink-sums.js", "decode.js", "ink-lines.js", "pen.js"]
+
+
+def language_prior(labels):
+    """Keep only quantized character counts and common pairs from the optional lexicon."""
+    archive = ROOT / ".cache" / "jieba-0.42.1.tar.gz"
+    if not archive.exists():
+        return None, ""
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != "055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2":
+        raise ValueError("Unexpected jieba archive")
+    license_text = download("https://raw.githubusercontent.com/fxsjy/jieba/v0.42.1/LICENSE",
+                            archive.parent / "jieba-license.txt",
+                            "18ba0984839f85853b29fadaf992f7dba8fd0ca0fbeae34de2b8735222dc7a37")
+    known = set(labels)
+    freq, pairs = Counter(), Counter()
+    with tarfile.open(archive) as z:
+        for line in z.extractfile("jieba-0.42.1/jieba/dict.txt"):
+            word, count, _ = line.decode("utf-8").split()
+            n = int(count)
+            for c in word:
+                if c in known:
+                    freq[c] += n
+            if len(word) == 2 and n >= 50 and set(word) <= known:
+                pairs[word] = n
+    pack = {"freq": "".join(chr(65+round(math.log1p(freq[c]))) for c in labels),
+            "pairs": "".join(sorted(pairs))}
+    return pack, "\n\nJieba 0.42.1\n" + license_text.decode("utf-8")
 
 
 def sample_points(strokes):
@@ -88,14 +117,18 @@ def assemble():
     count = sum(len(row[0]) for row in hanzi.values())
     groups = export_groups()
     context = export_context()
-    about = (f"本机研究版 · 数学符号 229 类 · 汉字笔顺模板 {count} 字 · " +
+    shape = json.loads(SHAPE.read_bytes()) if SHAPE.is_file() else None
+    prior, jieba = language_prior(shape["labels"]) if shape else (None, "")
+    about = (f"本机研究版 · 数学符号 229 类 · 汉字 {count} 字 · " +
+             ("笔顺模板与轨迹形状模型 · " if shape else "仅笔顺模板 · ") +
+             ("Jieba 词频 · " if prior else "") +
              ("CROHME 2012 训练分组" if groups else "几何分组") +
              (" · 已启用连续公式模型" if context else " · 未启用连续公式模型") +
-             "。中文按规范笔顺匹配，连写和草写容易出错。数学仅给出候选，未做整式结构还原。"
+             "。中文连写和草写仍可能出错。数学仅给出候选，未做整式结构还原。"
              "数学训练与样例来自 Google MathWriting（CC BY-NC-SA 4.0）。"
              "中文模板由 Hanzi Writer Data 2.0.1 笔画中线重采样生成。仅供本地非商业研究。")
-    payload = {"hanzi": hanzi, "model": export_model(), "groups": groups, "context": context,
-               "demo": demos(), "about": about, "license": arphic}
+    payload = {"hanzi": hanzi, "shape": shape, "model": export_model(), "groups": groups, "context": context,
+               "prior": prior, "demo": demos(), "about": about, "license": arphic+jieba}
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     DATA.write_text("const INK_DATA=" + data.replace("<", r"\u003c") + ";\n", encoding="utf-8")
     page = (WEB / "pen.html").read_text(encoding="utf-8")
