@@ -41,7 +41,7 @@ def pencil(version=0x10002, shape=False):
     return bytes(file) + b"".join(records) + footer
 
 
-def extended_pencil():
+def extended_pencil(middle=False):
     """An extended 1.2 record, including a clipped stroke and type-4 trailer."""
     raw = bytearray(pencil()[:136])
     for clipped in [False, True]:
@@ -51,8 +51,10 @@ def extended_pencil():
         struct.pack_into(">IIII", header, 32, 84, 52, 136, 20+36*n)
         struct.pack_into(">II", header, 188, n, 36)
         raw.extend(header)
-        for i, state in enumerate([6 if clipped else 4, 6, 5]):
-            raw.extend(struct.pack(">ffIf12xIf", 9+i, 10-i, 10*i, .5, state, i+(7 if clipped else 0)))
+        both_ends = clipped and middle
+        for i, state in enumerate([6 if clipped else 4, 6, 6 if both_ends else 5]):
+            raw.extend(struct.pack(">ffIf12xIf", 9+i, 10-i, 0 if both_ends else 10*i,
+                                   .5, state, i+(7 if clipped else 0)))
     struct.pack_into(">I", raw, 116, len(raw)-124)
     raw.extend(struct.pack(">4I24x4I16x", 40, 3, 0x10000, 0, 32, 4, 0x10000, 0))
     struct.pack_into(">I", raw, 88, len(raw)-124)
@@ -65,6 +67,15 @@ def malformed_extended():
     for pos in [88, 116, 136+12, 136+36, 136+44, 136+192, 136+312+204+32, len(raw)-28]:
         bad = bytearray(raw)
         struct.pack_into(">I", bad, pos, 0)
+        yield bytes(bad)
+    # A middle fragment cannot have a gap, duplicate, fractional or zero
+    # source index, a time span, a foreign state or an invalid pressure.
+    points = 136 + 312 + 204
+    for offset, kind, value in [(32, ">f", 0), (36+32, ">f", 7), (36+32, ">f", 8.5),
+                                (72+32, ">f", 10), (72+8, ">I", 1), (36+28, ">I", 5),
+                                (72+28, ">I", 4), (12, ">f", -1), (0, ">f", float("inf"))]:
+        bad = bytearray(extended_pencil(middle=True))
+        struct.pack_into(kind, bad, points+offset, value)
         yield bytes(bad)
 
 
@@ -84,6 +95,11 @@ def note(numbers=(3, 1), method=zipfile.ZIP_DEFLATED, empty=False, extra=""):
 
 
 class HiNoteTests(unittest.TestCase):
+    def test_middle_fragment_preserves_points_and_zero_times(self):
+        page, = parse_hinote(extended_pencil(middle=True))["pages"]
+        self.assertEqual(page["strokes"][1], [[9, 10, 0, .5], [10, 9, 0, .5], [11, 8, 0, .5]])
+        self.assertEqual(page["shape_indices"], [])
+
     def test_extended_and_clipped(self):
         page, = parse_hinote(extended_pencil())["pages"]
         self.assertEqual(page["strokes"], [[[9, 10, 0, .5], [10, 9, 10, .5], [11, 8, 20, .5]]]*2)
@@ -148,7 +164,8 @@ class HiNoteTests(unittest.TestCase):
     @unittest.skipUnless(NODE, "optional Node with native deflate-raw streams")
     def test_browser_agrees_point_for_point(self):
         fixtures = [pencil(v) for v in (0x10000, 0x10001, 0x10002)]
-        fixtures.extend([note(), note(method=zipfile.ZIP_STORED), extended_pencil()])
+        fixtures.extend([note(), note(method=zipfile.ZIP_STORED), extended_pencil(),
+                         extended_pencil(middle=True)])
         if SAMPLE.is_file():
             fixtures.append(SAMPLE.read_bytes())
         expected = [parse_hinote(f) for f in fixtures]

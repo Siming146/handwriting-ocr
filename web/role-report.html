@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>墨读 · 手写分段核对</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1220px;background:#f3f6f5;margin:auto;padding:22px 3%;color:#193a33;font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif}
+h1{font-size:clamp(22px,3vw,30px);margin:.35em 0}h2{font-size:17px;margin:0}
+p{margin:.35em 0;color:#536761}header>strong{color:#087657}
+article,.info{padding:15px 20px;border:1px solid #dee7e3;border-radius:15px;background:white;margin:12px 0}
+.stats,.bar,nav,.legend,.heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stats{align-items:stretch;gap:1px;overflow:hidden;border:1px solid #dbe7e2;border-radius:14px;background:#dbe7e2;margin:15px 0}
+.stats div{flex:1;min-width:155px;padding:11px 20px;background:white;font-size:14px;color:#546963}
+.stats b{display:block;color:#183e35;font-size:23px}
+button,select{font:inherit;border-radius:8px;border:1px solid #cddbd5;background:white;padding:5px 11px;cursor:pointer;color:#164637}
+button[aria-pressed="true"]{background:#116853;color:white;border-color:#116853}
+button:disabled{cursor:default;opacity:.5}
+nav{margin-right:auto;gap:5px}.bar{background:#f3f6f5;padding:10px 0 6px}
+.legend{font-size:14px;margin:5px 0 12px;gap:14px}
+.legend span:before{content:"";background:var(--c);border-radius:50%;display:inline-block;width:10px;height:10px;margin-right:5px}
+.heading{margin-bottom:8px;font-size:13px;gap:12px}
+.heading span{color:#60766c}.heading .wrong{color:#a04222}
+.strip{overflow-x:auto}.row{display:flex;align-items:center;min-width:755px;gap:10px}
+canvas{display:block;min-width:0;width:100%;flex:1}
+.row b{font-size:13px;color:#5c716b;white-space:nowrap}
+.row+.row{border-top:1px dashed #dce6e1}
+.foot{font-size:13px;color:#923819;margin-top:5px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:6px 4px;border-top:1px solid #e2ebe6}td:first-child,th:first-child{text-align:left}
+td.good{color:#087657;background:#edf8f2;font-weight:bold}
+summary{cursor:pointer}
+input{accent-color:#116853}
+@media(max-width:640px){body{padding:12px}article,.info{padding:12px}.stats div{min-width:42%;padding:9px}.stats b{font-size:19px}.legend{gap:8px}.row{min-width:700px}nav{flex-wrap:wrap}}
+</style>
+<header><strong>墨读　/　本地笔迹评测</strong>
+<h1>中文、英文和数学的行内分段</h1>
+<p id="intro"></p></header>
+<div class="stats" id="stats"></div>
+<details class="info" open><summary>逐笔分类对照　·　行是参考类别，列是程序结果</summary>
+<table id="matrix"></table>
+<p id="note"></p></details>
+<div class="bar">
+<nav id="pages" aria-label="切换页面"></nav>
+<select id="filter" aria-label="筛选原稿行">
+<option value="all">全部行</option>
+<option value="errors">存在错分</option>
+<option value="english">涉及英文</option>
+<option value="math">数学误作文字</option>
+<option value="split">被拆开的行</option>
+</select>
+<label><input id="focus" type="checkbox">淡化正确笔画</label></div>
+<div class="legend" id="legend"></div>
+<p id="lineInfo"></p>
+<div id="lines"></div>
+<script>
+"use strict";
+const data=/*ROLE_DATA*/null;
+const R=data.report, $=s=>document.getElementById(s);
+const names={zh:"中文",en:"英文",math:"数学",unknown:"待核对",ignore:"未计分"};
+const colors={zh:"#1c5c9c",en:"#8046aa",math:"#087657",unknown:"#a16603",ignore:"#bdc7c4"};
+function add(parent,tag,text,cls){
+ const el=document.createElement(tag);
+ if(cls)el.className=cls;
+ if(text!==undefined)el.textContent=text;
+ parent.append(el);
+ return el;
+}
+const pct=(x,n)=>(100*x/n).toFixed(1)+"%";
+$("intro").textContent=data.ink.length+" 页原笔迹　·　"+(R.reference_lines?"分行对照，使用人工行界":"自动分行，模型只接收原始笔迹")+"。整段吻合要求类别和所含笔画都正确，不评价转写文字。";
+for(const [name,v] of [
+ ["笔画分类吻合",R.correct+" / "+R.scored],["参考片段完整匹配",R.segments.exact+" / "+R.segments.reference],
+ ["参考行完整匹配",R.lines.exact+" / "+R.lines.reference],["参考行被拆分",R.lines.split+" 行"]
+])add(add($("stats"),"div",name),"b",v);
+const roles=["zh","en","math"],cols=[...roles,"unknown"];
+const tr=add($("matrix"),"tr");
+for(const s of ["参考类别",...cols.map(r=>names[r]),"总笔数"])add(tr,"th",s);
+for(const role of roles){
+ const row=add($("matrix"),"tr");
+ add(row,"td",names[role]);
+ for(const col of cols)add(row,"td",R.confusion[role][col],col===role?"good":"");
+ add(row,"td",R.classes[role].reference);
+}
+$("note").textContent="逐笔吻合 "+pct(R.correct,R.scored)+"，参考片段完整匹配 "+pct(R.segments.exact,R.segments.reference)+"。按标注略过 "+R.ignored+" 笔。程序共给出 "+R.segments.predicted+" 段。";
+for(const [k,v] of Object.entries(names))add($("legend"),"span",v).style.setProperty("--c",colors[k]);
+add($("legend"),"span","错分位置").style.setProperty("--c","#dc5934");
+let page=0;
+const tabs=data.ink.map((_,i)=>{
+ const b=add($("pages"),"button","第 "+(i+1)+" 页");
+ b.onclick=()=>{page=i;render();};
+ return b;
+});
+function each(seg,fn){
+ for(let i=0;i<seg.ranges.length;i+=2)for(let k=seg.ranges[i];k<=seg.ranges[i+1];k++)fn(k);
+}
+function render(){
+ tabs.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===page)));
+ const info=R.pages[page],ink=data.ink[page],group=new Map(),gold=[],pred=[],idx=[];
+ for(const s of info.predicted)each(s,i=>{pred[i]=s.role;idx[i]=s.line;});
+ for(const s of info.reference){
+   if(!group.has(s.line))group.set(s.line,{ids:[],total:0,ok:0});
+   const line=group.get(s.line);
+   line.total++;if(s.exact)line.ok++;
+   each(s,i=>{gold[i]=s.role;line.ids.push(i);if(!pred[i])pred[i]="unknown";});
+ }
+ const boxes=ink.map(s=>{
+   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+   for(const [x,y] of s){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
+   return {l,r,t,b};
+ });
+ const pageLeft=Math.min(...boxes.map(b=>b.l)),pageRight=Math.max(...boxes.map(b=>b.r));
+ const k=Math.min(20,1080/Math.max(1,pageRight-pageLeft));
+ const X=x=>10+(x-pageLeft)*k;
+ $("lines").replaceChildren();
+ let shown=0;
+ for(const [number,line] of group){
+   const ids=line.ids,errors=ids.filter(i=>gold[i]!==pred[i]);
+   const modelRows=[...new Set(ids.map(i=>idx[i]).filter(i=>i!=null))].sort((a,b)=>a-b);
+   const show={all:true,errors:errors.length>0,english:ids.some(i=>gold[i]==="en"||pred[i]==="en"),
+     math:errors.some(i=>gold[i]==="math"&&["zh","en"].includes(pred[i])),split:modelRows.length>1};
+   if(!show[$("filter").value])continue;
+   shown++;
+   const card=add($("lines"),"article"),head=add(card,"div",undefined,"heading");
+   add(head,"h2","原稿第 "+number+" 行");
+   add(head,"span","整段吻合 "+line.ok+" / "+line.total);
+   add(head,"span","错分 "+errors.length+" 笔",errors.length?"wrong":"");
+   if(modelRows.length>1)add(head,"span","被拆为 "+modelRows.length+" 行","wrong");
+   const strip=add(card,"div",undefined,"strip");
+   const top=Math.min(...ids.map(i=>boxes[i].t)),bottom=Math.max(...ids.map(i=>boxes[i].b));
+   const height=Math.min(480,Math.ceil((bottom-top)*k)+38);
+   const ky=Math.min(k,(height-38)/Math.max(1,bottom-top)),Y=y=>14+(y-top)*ky;
+   for(const [title,choices] of [["预测",pred],["参考",gold]]){
+     const row=add(strip,"div",undefined,"row");add(row,"b",title);
+     const c=add(row,"canvas");c.width=2200;c.height=2*height;
+     const ctx=c.getContext("2d");ctx.scale(2,2);ctx.lineCap=ctx.lineJoin="round";
+     for(const i of ids){
+       const wrong=pred[i]!==gold[i];
+       ctx.strokeStyle=colors[choices[i]];ctx.lineWidth=wrong?2.5:1.95;
+       ctx.globalAlpha=$("focus").checked&&!wrong ? .16 : 1;
+       ctx.beginPath();for(const [x,y] of ink[i])ctx.lineTo(X(x),Y(y));
+       if(ink[i].length===1)ctx.lineTo(X(ink[i][0][0])+.01,Y(ink[i][0][1]));
+       ctx.stroke();
+     }
+     ctx.globalAlpha=1;
+     if(title==="预测"){
+       ctx.fillStyle="#dc5934";
+       for(const i of errors){
+         const {l,r}=boxes[i];ctx.fillRect(X(l)-1,height-12,Math.max(X(r)-X(l)+2,4),3);
+       }
+     }
+   }
+   const count=new Map();
+   for(const i of errors){
+     const pair=names[gold[i]]+" → "+names[pred[i]];
+     count.set(pair,1+(count.get(pair)||0));
+   }
+   if(errors.length)add(card,"div",Array.from(count,([key,n])=>key+" "+n+" 笔").join("　"),"foot");
+ }
+ $("lineInfo").textContent="本页 "+group.size+" 行，显示 "+shown+" 行。上下两条使用相同原笔迹，按参考行排列。橙线标出错分的横向位置。未计分笔画已省略，小屏可左右滑动。";
+}
+$("filter").onchange=$("focus").onchange=render;
+render();
+</script></html>

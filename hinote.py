@@ -109,7 +109,11 @@ def _pencil(data, page, budget):
         elif extended and states[0] == 6:
             # An edited fragment may begin with a move. The source indices survive clipping.
             indices = [struct.unpack_from(">f", data, start + 36*i + 32)[0] for i in range(n)]
-            if (stroke[0][2] != 0 or states[-1] != 5 or any(v != 6 for v in states[:-1])
+            # A middle fragment has lost both endpoints. Only accept this variant
+            # with zeroed times and a contiguous run of original source indices.
+            middle = (n >= 3 and states[-1] == 6 and stroke[-1][2] == 0
+                      and all(b == a + 1 for a, b in zip(indices, indices[1:])))
+            if (stroke[0][2] != 0 or (states[-1] != 5 and not middle) or any(v != 6 for v in states[:-1])
                     or not all(v > 0 and v.is_integer() for v in indices)
                     or any(a >= b for a, b in zip(indices, indices[1:]))):
                 raise InputError("不支持此裁剪笔画的事件顺序。")

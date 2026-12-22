@@ -41,3 +41,16 @@ python evaluate_roles.py data\notebook.json --reference data\reference.json --bu
 ```
 
 [评测脚本](../evaluate_roles.py)只把原始坐标数组传给离线包，不提供分行边界、参考类别、改标或复核文字。未标注和明确忽略的笔画不计分。漏识或待核对的已标注笔画按错计。逐笔指标按笔数计权。整段匹配要求类别与整组笔画编号同时一致，忽略转写文字与行号。跨预测行的片段不会合并。检查文字识别质量需另跑[转写回归评测](notebook-eval.md)。
+
+## 定位分行和行内错分
+
+```powershell
+python evaluate_roles.py data\notebook.json --reference data\reference.json --bundle outputs\modu-ink.html --html outputs\comparison.html --summary
+python evaluate_roles.py data\notebook.json --reference data\reference.json --bundle outputs\modu-ink.html --reference-lines --summary
+```
+
+第一条命令保留正常自动分行流程，同时创建可离线查看的 HTML。文件含私人笔迹坐标，请保存在本机。选择新文件名可避免覆盖旧报告。报告按参考行排列上下两份相同笔迹，分别显示程序分类和参考类别，可筛选涉及英文、数学错分或被拆开的行。
+
+第二条命令只用于诊断。`--reference-lines` 根据参考行归属提取笔画，按原始书写顺序逐行送进解码器，不传类别或段界。每笔都要有行归属，含题号在内的忽略笔画仍参与识别。长行跳过自动分批，因此该对照同时改变了分行与批次上下文。给定行界后仍然失效的片段需要进一步检查字形分组和上下文推断。
+
+`confusion` 的行是参考类别，列是预测类别。`lines.exact` 要求去除忽略笔画后整行的笔画集合完全相等，`split` 统计被拆到多行的参考行数，`merged` 统计包含多行原稿的预测行数。两类行计数均忽略只有未计分笔画的行。标注时，请将同一行内仅被忽略笔画隔开的同类片段合为一个片段，用多个范围记录。

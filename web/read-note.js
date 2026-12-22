@@ -152,6 +152,9 @@ async function readHiNote(buffer) {
       const stroke = [];
       let shape = n > 1, freehand = true, previousIndex = 0;
       const clipped = extended && n > 1 && u32(start + 28) === 6;
+      // A fragment clipped at both ends has only move events, zeroed time
+      // and contiguous positive source indices. Preserve its original points.
+      const middle = clipped && n >= 3 && u32(stop - 8) === 6;
       for (let i = 0; i < n; i++) {
         const q = start + i * 36 + (legacy ? 4 : 0);
         const x = v.getFloat32(q), y = v.getFloat32(q + 4), t = u32(q + 8);
@@ -161,7 +164,8 @@ async function readHiNote(buffer) {
         if (state !== 4) shape = false;
         if (clipped) {
           const index = v.getFloat32(q + 32);
-          if ((!i && t !== 0) || state !== (i === n - 1 ? 5 : 6)
+          if ((!i && t !== 0) || state !== (!middle && i === n - 1 ? 5 : 6)
+              || (middle && (t !== 0 || (i && index !== previousIndex + 1)))
               || !Number.isInteger(index) || index <= previousIndex)
             fail("不支持此裁剪笔画的事件顺序。");
           previousIndex = index;
