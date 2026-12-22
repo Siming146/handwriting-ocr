@@ -119,7 +119,7 @@ class WebTests(unittest.TestCase):
         headers = {"Content-Type": "application/json"}
         for bad in (b"not json", b"[]", b"[[[1]]]", b"[[[NaN, 0]]]", b"[[[0, true]]]"):
             self.assertEqual(self.request("POST", "/review-ink", headers, bad)[0], 400)
-        with patch("review_ink.recognize", return_value={"text": "这是中文"}):
+        with patch("review_ink.read_positions", return_value=("这是中文", [])):
             code, out = self.request("POST", "/review-ink", headers, b"[[[1,2],[5,6]]]")
         self.assertEqual((code, out), (200, {"text": "这是中文", "formula": ""}))
 

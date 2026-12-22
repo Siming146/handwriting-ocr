@@ -57,11 +57,11 @@ def _engine(size: str) -> RapidOCR:
     })
 
 
-def line_with_positions(image):
-    """Keep CTC time steps for the mixed-line decoder, sharing the small OCR session."""
+def line_with_positions(image, size="small"):
+    """Keep CTC time steps for the mixed-line and local ink decoders."""
     with _engine_lock:
-        return _engine("small")(image.convert("RGB"), use_det=False, use_cls=False,
-                                return_word_box=True, return_single_char_box=True)
+        return _engine(size)(image.convert("RGB"), use_det=False, use_cls=False,
+                             return_word_box=True, return_single_char_box=True)
 
 
 def recognize(raw: bytes, mode="page", size="small") -> dict:

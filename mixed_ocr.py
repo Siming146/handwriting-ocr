@@ -58,12 +58,14 @@ def line_image(image):
     return cropped, np.pad(mask[y:y+h, x:x+w], pad), h
 
 
-def read_positions(line):
+def read_positions(line, size="small"):
     # RapidOCR's word_cols are CTC time indices, not pixel coordinates.
-    result = line_with_positions(line)
+    result = line_with_positions(line, size)
     if not result.txts or not result.txts[0].strip():
         return "", []
     plain = result.txts[0]
+    if not getattr(result, "word_results", None) or result.word_results[0] is None:
+        return plain, []
     info = result.word_results[0]
     columns = [x for group in info.word_cols for x in group]
     chars = list(re.finditer(r"\S", plain))

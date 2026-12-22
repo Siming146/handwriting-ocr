@@ -113,8 +113,8 @@
     const panel=document.createElement("div");
     panel.className="comparison";
     const field=document.createElement("textarea");
-    const preferFormula=value.formula&&!/[\u3400-\u9fff]/.test(value.text);
-    field.value=value.choice??(preferFormula?value.formula:value.text||value.formula||"");
+    const preferFormula=value.formula&&!/[\u3400-\u9fff]|[a-zA-Z]{4,}/.test(value.text);
+    field.value=value.choice??(value.mixed||(preferFormula?value.formula:value.text||value.formula||""));
     field.rows=2;field.setAttribute("aria-label","复核转写");
     function revise(){
       current().reviews[key]={...value,choice:field.value};
@@ -122,8 +122,9 @@
     }
     field.oninput=revise;
     panel.append(field);
-    if(value.text && value.formula){
-      for(const [label,content] of [["文字",value.text],["公式",value.formula]]){
+    const choices=[["混写",value.mixed],["文字",value.text],["公式",value.formula]].filter(([,s])=>s);
+    if(choices.length>1){
+      for(const [label,content] of choices){
         const b=document.createElement("button");b.textContent=label;
         b.onclick=()=>{field.value=content;revise();};
         panel.append(b);
@@ -210,7 +211,10 @@
       }
       const time=Math.round(performance.now()-start);
       const msg=(selection?"选区 ":"")+ids.length+" 笔 · "+lines.length+" 行 · "+time+" ms";
-      tell(msg+(failed?" · "+failed+" 行需要单独框选。":batches.length>1?" · 点击行号高亮原稿。":" · 点击候选查看笔画。")+
+      const hint=desktop && mode==="mixed" && batches.length>1 && rowList.some(r=>!r.field)
+        ?" · 当前为逐笔候选。中文和公式混写时，建议点“本机逐行复核”。"
+        :batches.length>1?" · 点击行号高亮原稿。":" · 点击候选查看笔画。";
+      tell(msg+(failed?" · "+failed+" 行需要单独框选。":hint)+
            (page.shapes?.length && !selection?" 已略过自动图形。":""),!!failed);
     } catch(e) {tell(e.message||"无法识别这组笔迹。",true);}
     finally {if(job===generation){pending=false;controls();}}
@@ -359,7 +363,7 @@
       if(!huawei){
         for(const [key,v] of Object.entries(p.reviews||{})){
           if(!/^\d+(,\d+)*$/.test(key)||!v||typeof v!=="object")continue;
-          out.reviews[key]=Object.fromEntries(["text","formula","choice"].filter(k=>typeof v[k]==="string").map(k=>[k,v[k].slice(0,4000)]));
+          out.reviews[key]=Object.fromEntries(["text","formula","mixed","choice"].filter(k=>typeof v[k]==="string").map(k=>[k,v[k].slice(0,4000)]));
         }
         for(const [key,v] of Object.entries(p.fixes||{})) {
           if(/^\d+(,\d+)*$/.test(key)&&typeof v?.value==="string"&&["math","text"].includes(v.role))
